@@ -1,0 +1,38 @@
+{
+  "id": "d659bd43-c7af-427d-9dab-269aaf5189a9",
+  "source": "generated",
+  "language": "english",
+  "mimeType": "text/vtt",
+  "status": "parsed",
+  "error": null,
+  "segments": [
+    {
+      "idx": 0,
+      "startMs": 0,
+      "endMs": 6000,
+      "speaker": null,
+      "text": "Example sentence 1."
+    },
+    {
+      "idx": 1,
+      "startMs": 6000,
+      "endMs": 12000,
+      "speaker": null,
+      "text": "Example sentence 2."
+    },
+    {
+      "idx": 2,
+      "startMs": 12000,
+      "endMs": 18000,
+      "speaker": null,
+      "text": "Example sentence 3."
+    },
+    {
+      "idx": 3,
+      "startMs": 18000,
+      "endMs": 24000,
+      "speaker": null,
+      "text": "Example sentence 4."
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "podcastEpisode": {
+    "id": "01a2aca0-5748-75b7-b81c-ba32e06ebc9f",
+    "legacyId": null,
+    "podcast_id": "01a2aca0-5735-751b-b214-268d6376fc95",
+    "episode_id": "ad4dc412-330f-4fbb-855d-da669bcb9029",
+    "name": "#160 - Counting to seven",
+    "url": "https://feeds.example/feed.xml?key=example-feed-key",
+    "date_of_recording": "2025-03-21T06:00:00+00:00",
+    "image_url": "https://feeds.example/feed.xml?key=example-feed-key",
+    "total_time": 460,
+    "local_url": "http://podfetch.example/file?apiKey=example-api-key",
+    "local_image_url": "http://podfetch.example/file?apiKey=example-api-key",
+    "description": "Synthetic episode 160. Notes at https://feeds.example/feed.xml?key=example-feed-key",
+    "status": true,
+    "download_time": "2026-12-25T09:55:19.304212295",
+    "guid": "numbers-160",
+    "deleted": false,
+    "episode_numbering_processed": false,
+    "favored": null,
+    "is_video": false
+  },
+  "podcastHistoryItem": null
+}

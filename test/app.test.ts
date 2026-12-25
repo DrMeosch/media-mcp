@@ -393,6 +393,7 @@ describe('the advertised tool surface', () => {
         'delete_indexer',
         'delete_media',
         'delete_request',
+        'fetch_episode',
         'fix_metadata',
         'fix_profile',
         'grab_release',
@@ -464,7 +465,10 @@ describe('the advertised tool surface', () => {
             'delete_episode_files',
             'delete_indexer',
             'delete_request',
+            'fetch_episode',
             'fix_metadata',
+            // A read, but nothing without PodFetch either.
+            'get_transcript',
             'manage_indexer',
             'pause_downloads',
             'request_media',
@@ -478,7 +482,7 @@ describe('the advertised tool surface', () => {
         ];
         expect(TOOL_NAMES.filter(n => !listed.includes(n)).sort()).toEqual(left);
         expect(listed).toContain('get_subtitles');
-        expect(listed).toHaveLength(TOOL_NAMES.length - 14);
+        expect(listed).toHaveLength(TOOL_NAMES.length - 16);
     });
 
     it('advertises no book field on update_media without grimmory', async () => {
@@ -508,7 +512,7 @@ describe('the advertised tool surface', () => {
      * is a decision, not a fix for a failing test.
      */
     const DESCRIPTION_CAP = 1000;
-    const DESCRIPTIONS_TOTAL_CAP = 29_000;
+    const DESCRIPTIONS_TOTAL_CAP = 30_500;
 
     it(`keeps every tool description under ${DESCRIPTION_CAP} characters`, async () => {
         const long = (await listTools())
@@ -525,10 +529,10 @@ describe('the advertised tool surface', () => {
     /**
      * The whole of `tools/list`, schemas included: what every session pays
      * before its first call. 113,867 bytes when this was set (130,045 before
-     * the write output schema and the shared parameter text were cut); raising
-     * it is a decision, as above.
+     * the write output schema and the shared parameter text were cut), 119,486
+     * with PodFetch and its two tools; raising it is a decision, as above.
      */
-    const SURFACE_BYTES_CAP = 116_000;
+    const SURFACE_BYTES_CAP = 120_500;
 
     it(`keeps the whole tool list under ${SURFACE_BYTES_CAP} bytes`, async () => {
         expect(Buffer.byteLength(JSON.stringify(await listTools()))).toBeLessThanOrEqual(SURFACE_BYTES_CAP);
@@ -691,7 +695,8 @@ describe('what the server says about itself at initialize', () => {
         transmission: 'Transmission', qbittorrent: 'qBittorrent', deluge: 'Deluge', plex: 'Plex', profilarr: 'Profilarr',
         cleanuparr: 'Cleanuparr', reclaimerr: 'Reclaimerr', maintainerr: 'Maintainerr', dispatcharr: 'Dispatcharr', shelfmark: 'Shelfmark', grimmory: 'Grimmory',
         suggestarr: 'SuggestArr',
-        tracearr: 'Tracearr'
+        tracearr: 'Tracearr',
+        podfetch: 'PodFetch'
     };
 
     it('names every service arr-mcp has an adapter for', async () => {
@@ -1464,8 +1469,9 @@ describe('prompts and resources, beside the tools rather than instead of them', 
         );
         const { result } = (await rpcPayload(res)) as { result: { tools: unknown[] } };
         expect(result.tools).toHaveLength(TOOL_NAMES.length);
-        // 44 since 2.0.0 dropped the deprecated aliases. fix_profile is the 44th: the profile checks could only ever say what to change.
-        expect(TOOL_NAMES.length).toBeLessThanOrEqual(44);
+        // 44 after 2.0.0 dropped the deprecated aliases. fetch_episode and get_transcript are the 45th and 46th: a podcast's
+        // audio and its transcript fit no existing tool, and neither is listed without PodFetch.
+        expect(TOOL_NAMES.length).toBeLessThanOrEqual(46);
     });
 });
 

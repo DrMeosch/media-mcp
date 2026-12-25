@@ -267,7 +267,7 @@ const KIND_LABEL: Record<NonNullable<ConnectionDiagnosis['error']>['kind'], stri
  * Other rather than disappearing.
  */
 const GROUPS: { label: string; types: readonly string[] }[] = [
-    { label: 'Library', types: ['sonarr', 'radarr', 'lidarr', 'whisparr', 'bazarr', 'grimmory'] },
+    { label: 'Library', types: ['sonarr', 'radarr', 'lidarr', 'whisparr', 'bazarr', 'grimmory', 'podfetch'] },
     { label: 'Downloads', types: ['sabnzbd', 'nzbget', 'transmission', 'qbittorrent', 'deluge', 'shelfmark'] },
     { label: 'Indexers and profiles', types: ['prowlarr', 'profilarr'] },
     { label: 'Media and requests', types: ['jellyfin', 'emby', 'plex', 'seerr'] },

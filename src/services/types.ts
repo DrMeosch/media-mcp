@@ -5,6 +5,7 @@ import type { Display } from '../core/display.ts';
 import type { IndexInput, LibraryKind } from '../core/resolver.ts';
 import type { SearchKind } from '../tools/mediaKind.ts';
 import { ServiceError, type ServiceErrorKind } from '../core/errors.ts';
+import type { EpisodeStatus } from './podfetchFetch.ts';
 import { assertVersionSupported } from './versions.ts';
 
 /** A diagnosis, not a boolean: true/false tells nobody what to fix. */
@@ -1382,7 +1383,7 @@ type SeasonMonitoring = { season: number; monitored: boolean };
 
 export type MediaDetails = {
     service: string;
-    kind: 'movie' | 'series' | 'item' | 'artist' | 'book';
+    kind: 'movie' | 'series' | 'item' | 'artist' | 'book' | 'podcast';
     id: string;
     title: string;
     year?: number;
@@ -1427,6 +1428,32 @@ export type MediaDetails = {
         matchScore?: number;
         addedOn?: string;
     };
+    /** Podcasts only (PodFetch). Every free-text field here is fenced. */
+    podcast?: {
+        author?: string;
+        language?: string;
+        categories?: string;
+        /** Only when one episode was asked for: `certain` is false when `episodes` are candidates to choose from. */
+        match?: { certain: boolean; reason: string };
+        /** Newest first. */
+        episodes: PodcastEpisode[];
+        episodeCount?: number;
+        matchCount?: number;
+        episodesTruncated?: boolean;
+    };
+};
+
+export type PodcastEpisode = {
+    /** What `fetch_episode` and `get_transcript` take. */
+    id: string;
+    title: string;
+    /** The day it was published. */
+    date?: string;
+    minutes?: number;
+    /** Whether PodFetch has the audio file. */
+    audio: boolean;
+    transcript?: EpisodeStatus;
+    description?: string;
 };
 
 /**
@@ -1447,7 +1474,8 @@ export type AlbumSummary = {
 };
 
 export interface MediaDetailCapable {
-    getMediaDetails(id: string, opts: { includeEpisodes: boolean; episodeLimit: number }): Promise<MediaDetails>;
+    /** `episode` is PodFetch's: which episode of the show, by number, title words or `latest`. */
+    getMediaDetails(id: string, opts: { includeEpisodes: boolean; episodeLimit: number; episode?: string }): Promise<MediaDetails>;
 }
 
 export const hasMediaDetails = (a: ServiceAdapter): a is ServiceAdapter & MediaDetailCapable =>
@@ -1458,12 +1486,12 @@ export type SearchSource = 'library' | 'discover' | 'indexers';
 export type SearchHit = {
     service: string;
     source: SearchSource;
-    /** `artist` and `album` are Lidarr's. */
-    kind: 'movie' | 'series' | 'item' | 'release' | 'artist' | 'album' | 'book';
+    /** `artist` and `album` are Lidarr's, `podcast` and `episode` PodFetch's. */
+    kind: 'movie' | 'series' | 'item' | 'release' | 'artist' | 'album' | 'book' | 'podcast' | 'episode';
     id: string;
     title: string;
     year?: number;
-    ids: { tmdb?: number; tvdb?: number; imdb?: string; mbid?: string };
+    ids: { tmdb?: number; tvdb?: number; imdb?: string; mbid?: string; itunes?: string };
     /**
      * Ratings by source, on each source's native scale: same shape as
      * `MediaDetails.ratings`, which this is the not-yet-owned counterpart to.
@@ -1475,7 +1503,14 @@ export type SearchHit = {
     ratings?: Record<string, number>;
     hasFile?: boolean;
     monitored?: boolean;
-    /** An album only: the artist it is under, by name (fenced) and by Lidarr id (set only for an artist already in the library). */
+    /** An episode only: its show (fenced), the day it was published, its length and where its transcript stands. */
+    podcast?: string;
+    date?: string;
+    minutes?: number;
+    transcript?: EpisodeStatus;
+    /** A podcast not subscribed yet: how many episodes the directory counts. */
+    episodeCount?: number;
+    /** An album's artist by name (fenced) and by Lidarr id (set only for an artist already in the library). A podcast's author. */
     artist?: string;
     artistId?: string;
     /** An album only: Lidarr's type, such as Album, EP or Single. */
@@ -1495,6 +1530,10 @@ export interface SearchCapable {
      * thing to search: Lidarr answers `album` with albums and anything else with artists.
      */
     search(query: string, source: SearchSource, kind?: SearchKind): Promise<SearchHit[]>;
+    /** The one kind this service is searched for. Set, it is asked for that kind only, never in a search without one. */
+    readonly searchKind?: SearchKind;
+    /** Adds where each episode's transcript stands. Called with the page to return, since each costs a read. */
+    addTranscriptStates?(hits: readonly SearchHit[]): Promise<SearchHit[]>;
 }
 
 export const hasSearch = (a: ServiceAdapter): a is ServiceAdapter & SearchCapable =>

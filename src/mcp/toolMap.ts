@@ -27,6 +27,7 @@ const NAMES: ReadonlyArray<readonly [ServiceId, string]> = [
     ['deluge', 'Deluge'],
     ['shelfmark', 'Shelfmark'],
     ['grimmory', 'Grimmory'],
+    ['podfetch', 'PodFetch'],
     ['seerr', 'Seerr'],
     ['prowlarr', 'Prowlarr'],
     ['profilarr', 'Profilarr'],

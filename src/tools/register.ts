@@ -25,6 +25,7 @@ import { registerDeleteEpisodeFiles } from './deleteEpisodeFiles.ts';
 import { registerDeleteMedia } from './deleteMedia.ts';
 import { registerDiagnose } from './diagnose/index.ts';
 import { registerDiscoverMedia } from './discoverMedia.ts';
+import { registerFetchEpisode } from './fetchEpisode.ts';
 import { registerFixMetadata } from './fixMetadata.ts';
 import { registerFixProfile } from './fixProfile.ts';
 import { registerGetBlocklist } from './getBlocklist.ts';
@@ -42,6 +43,7 @@ import { registerGetQueue } from './getQueue.ts';
 import { registerGetReleases } from './getReleases.ts';
 import { registerGetRequests } from './getRequests.ts';
 import { registerGetSubtitles } from './getSubtitles.ts';
+import { registerGetTranscript } from './getTranscript.ts';
 import { registerGetWanted } from './getWanted.ts';
 import { registerGrabRelease } from './grabRelease.ts';
 import { LibraryLoader } from './library.ts';
@@ -219,6 +221,8 @@ export function registerAllTools(server: McpServer, context: ToolContext): void 
     registerSearchMedia(server, adapters, dataset, context.mediaCards);
     registerDiscoverMedia(server, seerr, dataset, { library, mediaServers: context.mediaServers, plays: context.plays });
 
+    registerGetTranscript(server, adapters);
+
     // A stack with no write permission still *has* trigger_search: it refuses,
     // naming the key to set. Only a write with no service configured at all
     // is left out of `tools/list` (`shapeToolSurface`).
@@ -254,6 +258,7 @@ export function registerAllTools(server: McpServer, context: ToolContext): void 
     registerDeleteIndexer(server, write, adapters);
     registerBlocklistMedia(server, write, adapters);
     registerFixProfile(server, write, adapters, instances);
+    registerFetchEpisode(server, write, adapters);
 }
 
 /** The tools that write (`readOnlyHint: false`). `shapeToolSurface` hides these when none of their services is configured. */
@@ -264,6 +269,7 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
     'delete_indexer',
     'delete_media',
     'delete_request',
+    'fetch_episode',
     'fix_metadata',
     'fix_profile',
     'grab_release',
@@ -339,5 +345,7 @@ export const TOOL_NAMES = [
     'import_download',
     'delete_indexer',
     'blocklist_media',
-    'fix_profile'
+    'fix_profile',
+    'fetch_episode',
+    'get_transcript'
 ] as const;

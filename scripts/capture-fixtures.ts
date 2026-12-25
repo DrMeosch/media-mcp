@@ -48,6 +48,7 @@ import {
 } from './lib/lidarrCapture.ts';
 import { anonymiseDispatcharr } from './lib/dispatcharrCapture.ts';
 import { anonymiseGrimmory } from './lib/grimmoryCapture.ts';
+import { anonymisePodfetch, anonymisePodfetchDirectory, anonymisePodfetchTranscript, firstRows, podfetchTranscripts } from './lib/podfetchCapture.ts';
 import { anonymiseShelfmarkConfig, anonymiseShelfmarkHistory, anonymiseShelfmarkReleases, anonymiseShelfmarkSearch, anonymiseShelfmarkSnapshot, anonymiseShelfmarkStatus } from './lib/shelfmarkCapture.ts';
 import {
     anonymiseArrLog,
@@ -1667,6 +1668,46 @@ const ENDPOINTS: Record<ServiceId, Endpoint[]> = {
         { name: 'requests-stats', path: '/api/v1/requests/stats' },
         { name: 'suggestions', path: '/api/v1/suggestions?status=all&per_page=50', anonymise: anonymiseSuggestarr },
         { name: 'installation-stats', path: '/api/v1/installation/stats' }
+    ],
+    // Every address in these bodies holds a key: PodFetch's own or that of a private feed. See lib/podfetchCapture.ts.
+    podfetch: [
+        { name: 'info', path: '/api/v1/info' },
+        { name: 'podcasts', path: '/api/v1/podcasts', anonymise: anonymisePodfetch },
+        {
+            name: 'episodes',
+            path: captured => {
+                const id = (captured.get('podcasts') as { id?: string }[] | undefined)?.[0]?.id;
+                return id === undefined ? undefined : `/api/v1/podcasts/${id}/episodes`;
+            },
+            anonymise: body => anonymisePodfetch(firstRows(body))
+        },
+        {
+            name: 'episode',
+            path: captured => {
+                const id = (captured.get('episodes') as { podcastEpisode?: { episode_id?: string } }[] | undefined)?.[0]?.podcastEpisode?.episode_id;
+                return id === undefined ? undefined : `/api/v1/episodes/${id}`;
+            },
+            anonymise: anonymisePodfetch
+        },
+        {
+            name: 'podcast-of-episode',
+            path: captured => {
+                const id = (captured.get('episodes') as { podcastEpisode?: { id?: string } }[] | undefined)?.[0]?.podcastEpisode?.id;
+                return id === undefined ? undefined : `/api/v1/podcasts/reverse/episode/${id}`;
+            },
+            anonymise: anonymisePodfetch
+        },
+        { name: 'episode-search', path: '/api/v1/podcasts/the/query', anonymise: body => anonymisePodfetch(firstRows(body)) },
+        { name: 'directory-search', path: '/api/v1/podcasts/0/history/search', anonymise: anonymisePodfetchDirectory },
+        { name: 'transcripts', fetch: podfetchTranscripts, anonymise: anonymisePodfetch },
+        {
+            name: 'transcript',
+            path: captured => {
+                const id = captured.get('transcribed');
+                return typeof id === 'string' ? `/api/v1/podcasts/episodes/${id}/transcript` : undefined;
+            },
+            anonymise: anonymisePodfetchTranscript
+        }
     ]
 };
 
@@ -1925,7 +1966,7 @@ function strategyFor(id: ServiceId, service: NonNullable<Config['services'][Serv
     if (id === 'sabnzbd') return queryParamKey('apikey', key);
     if (id === 'bazarr') return apiKeyHeader('X-API-KEY', key);
     if (id === 'reclaimerr' || id === 'tracearr') return apiKeyHeader('Authorization', `Bearer ${key}`);
-    if (id === 'dispatcharr') return apiKeyHeader('X-API-Key', key);
+    if (id === 'dispatcharr' || id === 'podfetch') return apiKeyHeader('X-API-Key', key);
     return apiKeyHeader('X-Api-Key', key);
 }
 

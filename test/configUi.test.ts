@@ -1776,6 +1776,34 @@ describe('the Plex repair switch', () => {
     });
 });
 
+describe('the PodFetch transcription limits', () => {
+    const PODFETCH = '  podfetch:\n    url: http://192.0.2.10:8000\n    api_key: k\n';
+    const save = async (instance: string, extra: Record<string, string>) =>
+        call('/ui/config/save', form({ csrf: await csrfFrom(), instance, url: 'http://192.0.2.10:8000', api_key: '', ...extra }));
+
+    it('are saved from the card, shown again and cleared', async () => {
+        await seed(PODFETCH);
+        await signIn();
+        await save('podfetch', { transcribe_languages: 'en, de', transcribe_max_minutes: '120' });
+        expect(runtime.config.services.podfetch).toMatchObject({ transcribe_languages: ['en', 'de'], transcribe_max_minutes: 120 });
+        const page = await everyConfigTab();
+        expect(page).toMatch(/name="transcribe_languages"[^>]*value="en, de"/);
+        expect(page).toMatch(/name="transcribe_max_minutes"[^>]*value="120"/);
+
+        await save('podfetch', { transcribe_languages: ' ', transcribe_max_minutes: '' });
+        const cleared = runtime.config.services.podfetch as Record<string, unknown>;
+        expect(cleared.transcribe_languages).toBeUndefined();
+        expect(cleared.transcribe_max_minutes).toBeUndefined();
+    });
+
+    it('refuses what is not a language or a length, and changes nothing', async () => {
+        await seed(PODFETCH);
+        await signIn();
+        for (const bad of [{ transcribe_languages: 'english please' }, { transcribe_max_minutes: '-5' }, { transcribe_max_minutes: 'long' }]) await save('podfetch', bad);
+        expect(await readFile(join(dir, 'config.yaml'), 'utf8')).not.toContain('transcribe');
+    });
+});
+
 describe('a URL with credentials in it', () => {
     const WITH_USERINFO = '  radarr:\n    url: http://proxyuser:proxy-secret@192.0.2.10:7878\n    api_key: keep-me\n';
     const realFetch = globalThis.fetch;

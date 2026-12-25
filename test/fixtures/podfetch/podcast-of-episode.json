@@ -1,0 +1,20 @@
+{
+  "id": "01a2aca0-5735-751b-b214-268d6376fc95",
+  "legacyId": null,
+  "name": "The Counting Hour",
+  "directory_id": "4492636",
+  "directory_name": "podcasts/The Counting Hour",
+  "podfetch_feed": "https://feeds.example/feed.xml?key=example-feed-key",
+  "rssfeed": "https://feeds.example/feed.xml?key=example-feed-key",
+  "image_url": "https://feeds.example/feed.xml?key=example-feed-key",
+  "summary": "Synthetic show numbers",
+  "language": "en",
+  "explicit": "false",
+  "keywords": null,
+  "last_build_date": null,
+  "author": "Test Author",
+  "active": true,
+  "original_image_url": "https://feeds.example/feed.xml?key=example-feed-key",
+  "favorites": false,
+  "tags": []
+}

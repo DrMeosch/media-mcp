@@ -117,7 +117,7 @@ describe('what the list form refuses', () => {
         for (const type of ['jellyfin', 'seerr', 'plex']) {
             expect(isMultiInstance(type as never)).toBe(false);
             expect(() => parse({ [type]: [entry('a', 9999)] })).toThrow(
-                /only bazarr, deluge, lidarr, nzbget, prowlarr, qbittorrent, radarr, sabnzbd, sonarr, transmission/i
+                /only bazarr, deluge, lidarr, nzbget, podfetch, prowlarr, qbittorrent, radarr, sabnzbd, sonarr, transmission/i
             );
         }
     });
@@ -312,6 +312,6 @@ describe('the download clients and Prowlarr take a list', () => {
         for (const type of ['lidarr', 'nzbget', 'sabnzbd', 'prowlarr', 'transmission', 'qbittorrent', 'deluge'] as const) {
             expect(isMultiInstance(type)).toBe(true);
         }
-        expect(MULTI_INSTANCE).toHaveLength(10);
+        expect(MULTI_INSTANCE).toHaveLength(11);
     });
 });

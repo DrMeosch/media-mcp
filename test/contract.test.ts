@@ -1361,6 +1361,28 @@ const CONTRACTS: Record<string, ServiceContract> = {
             { path: '/api/v1/installation/stats', fixture: 'test/fixtures/suggestarr/installation-stats.json', fields: ['data.queue.failed'] }
         ]
     },
+    // PodFetch serves OpenAPI at runtime, but without most of these answers. Fixtures were recorded from a 6.1.0 set up for it.
+    podfetch: {
+        dependencies: [
+            { path: '/api/v1/info', fixture: 'test/fixtures/podfetch/info.json', fields: ['version'] },
+            { path: '/api/v1/podcasts', fixture: 'test/fixtures/podfetch/podcasts.json', fields: ['id', 'name', 'directory_id', 'rssfeed', 'summary', 'language', 'author', 'keywords'] },
+            {
+                path: '/api/v1/podcasts/{id}/episodes',
+                fixture: 'test/fixtures/podfetch/episodes.json',
+                fields: ['id', 'podcast_id', 'episode_id', 'name', 'date_of_recording', 'total_time', 'description', 'status', 'download_time'].map(f => `podcastEpisode.${f}`)
+            },
+            { path: '/api/v1/episodes/{id}', fixture: 'test/fixtures/podfetch/episode.json', fields: ['podcastEpisode.id', 'podcastEpisode.status'] },
+            { path: '/api/v1/podcasts/reverse/episode/{id}', fixture: 'test/fixtures/podfetch/podcast-of-episode.json', fields: ['id', 'name'] },
+            { path: '/api/v1/podcasts/{words}/query', fixture: 'test/fixtures/podfetch/episode-search.json', fields: ['id', 'podcast_id', 'episode_id', 'name', 'status'] },
+            {
+                path: '/api/v1/podcasts/{type}/{words}/search',
+                fixture: 'test/fixtures/podfetch/directory-search.json',
+                fields: ['results.collectionId', 'results.collectionName', 'results.artistName', 'results.trackCount', 'results.releaseDate']
+            },
+            { path: '/api/v1/podcasts/episodes/{id}/transcripts', fixture: 'test/fixtures/podfetch/transcripts.json', fields: ['source', 'status', 'error'] },
+            { path: '/api/v1/podcasts/episodes/{id}/transcript', fixture: 'test/fixtures/podfetch/transcript.json', fields: ['segments.startMs', 'segments.speaker', 'segments.text'] }
+        ]
+    },
     // The v3.5.0 spec, vendored from the release. Fixtures are the maintainer's live v3.5.0.
     grimmory: {
         spec: 'specs/grimmory.json',

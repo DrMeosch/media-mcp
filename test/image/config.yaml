@@ -21,6 +21,12 @@ services:
     api_key: ${PLEX_TOKEN}
   shelfmark:
     url: http://shelfmark:8084
+  podfetch:
+    url: http://podfetch:8000
+    api_key: ${PODFETCH_API_KEY}
+    transcribe_languages: [en]
+    transcribe_max_minutes: 120
+    permissions: { safe_write: true, destructive: false }
 tools:
   hide_unusable: true
 auth:

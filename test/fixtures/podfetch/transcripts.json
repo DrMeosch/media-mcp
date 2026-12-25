@@ -1,0 +1,50 @@
+[
+  {
+    "id": "67762387-c5f8-4d0e-afca-317a7b38a264",
+    "source": "generated",
+    "language": null,
+    "mimeType": "text/vtt",
+    "status": "failed",
+    "error": "Initial error: The following error occurred: whisper transcription request failed with HTTP status 429 Too Many Requests: {\"error\":{\"message\":\"litellm.RateLimitError: RateLimitError: OpenAIException - the gateway is busy with another recording\\n\\nLiteLLM: model group 'speech-test' failed with the error above. No fallback was attempted.\",\"type\":\"throttling_error\",\"param\":null,\"code\":\"429\"}}\nError context:\n\n"
+  },
+  {
+    "id": "d659bd43-c7af-427d-9dab-269aaf5189a9",
+    "source": "generated",
+    "language": "english",
+    "mimeType": "text/vtt",
+    "status": "parsed",
+    "error": null
+  },
+  {
+    "id": "ce70a762-7c89-4748-a4ae-fa117441033d",
+    "source": "feed",
+    "language": "en",
+    "mimeType": "text/vtt",
+    "status": "parsed",
+    "error": null
+  },
+  {
+    "id": "b43e8682-68ad-4e0c-85fd-cd0eb7a8cf32",
+    "source": "feed",
+    "language": "en",
+    "mimeType": "text/vtt",
+    "status": "pending",
+    "error": null
+  },
+  {
+    "id": "f8302ea7-c841-4a6f-824e-915db9f4fc6f",
+    "source": "generated",
+    "language": null,
+    "mimeType": "text/vtt",
+    "status": "failed",
+    "error": "Initial error: The following error occurred: whisper transcription request failed with HTTP status 400 Bad Request: {\"error\":{\"message\":\"litellm.BadRequestError: OpenAIException - the audio is longer than 2 hours\\n\\nLiteLLM: model group 'speech-test' failed with the error above. No fallback was attempted.\",\"type\":\"stand_in\",\"param\":null,\"code\":\"400\"}}\nError context:\n\n"
+  },
+  {
+    "id": "0f8d97e3-04ef-44c9-9f68-83bcb8abbc8c",
+    "source": "generated",
+    "language": null,
+    "mimeType": "text/vtt",
+    "status": "failed",
+    "error": "Initial error: The following error occurred: cannot transcribe: episode has no downloaded audio file\nError context:\n\n"
+  }
+]

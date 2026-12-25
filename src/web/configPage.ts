@@ -94,6 +94,7 @@ const KEY_NOTES: readonly { only: readonly ServiceId[]; text: string }[] = [
     { only: ['jellyfin'], text: 'Jellyfin: Dashboard → API Keys.' },
     { only: ['maintainerr'], text: 'Maintainerr has no key of its own. Fill this in only if a reverse proxy in front of it checks one.' },
     { only: ['plex'], text: 'Plex: the X-Plex-Token of your own server.' },
+    { only: ['podfetch'], text: 'PodFetch: the profile page of an admin or uploader.' },
     { only: ['profilarr'], text: 'Profilarr: Settings → Security.' },
     { only: ['reclaimerr'], text: 'Reclaimerr: an API token from Settings → Integrations.' },
     { only: ['sabnzbd'], text: 'SABnzbd: Config → General.' },
@@ -365,6 +366,26 @@ function instanceCard(
                   (service as { allow_metadata_repair?: boolean }).allow_metadata_repair ?? true
               )}
               <p class="note">On by default. The repair also needs destructive.</p>`
+            : raw('')}
+        ${serviceTraits(instance.type).fields.has('transcribe_languages')
+            ? html`<p class="note" style="margin-top:.75rem">Transcripts: a transcript the publisher offers is always used. These limit the episodes PodFetch transcribes itself.</p>
+              ${field({
+                  id: `${p}.transcribe_languages`,
+                  name: 'transcribe_languages',
+                  label: 'Languages to transcribe',
+                  value: ((service as { transcribe_languages?: string[] }).transcribe_languages ?? []).join(', '),
+                  placeholder: 'any',
+                  note: 'Codes such as en, de. Leave empty for any language.'
+              })}
+              ${field({
+                  id: `${p}.transcribe_max_minutes`,
+                  name: 'transcribe_max_minutes',
+                  label: 'Longest episode to transcribe (minutes)',
+                  type: 'number',
+                  value: (service as { transcribe_max_minutes?: number }).transcribe_max_minutes ?? '',
+                  placeholder: 'any',
+                  note: 'Leave empty for no limit.'
+              })}`
             : raw('')}
 
         <div class="row" style="margin-top:1rem">

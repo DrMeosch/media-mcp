@@ -1,0 +1,638 @@
+import { instanceId } from '../config/instances.ts';
+import type { ConfigByService, ServiceId } from '../config/schema.ts';
+import { apiKeyHeader } from '../core/auth.ts';
+import { checkPublicUrl, type Resolve } from '../core/publicAddress.ts';
+import { matchEpisodes } from '../core/episodeMatch.ts';
+import { ServiceError } from '../core/errors.ts';
+import { fencer } from '../core/fence.ts';
+import { ServiceHttp } from '../core/http.ts';
+import { literalTitle } from '../core/titleMatch.ts';
+import type { TranscriptSegment } from '../core/transcript.ts';
+import type { SearchKind } from '../tools/mediaKind.ts';
+import { FETCH_TIMING, FetchRun, isFinal, sleep, type EpisodeFacts, type EpisodeStatus, type FetchTiming } from './podfetchFetch.ts';
+import {
+    diagnoseConnection,
+    type ConnectionDiagnosis,
+    type MediaDetailCapable,
+    type MediaDetails,
+    type PodcastEpisode,
+    type SearchCapable,
+    type SearchHit,
+    type SearchSource,
+    type ServiceAdapter
+} from './types.ts';
+
+const API = '/api/v1';
+/** What PodFetch returns per page of a show's episodes. */
+const PAGE = 75;
+const MAX_PAGES = 200;
+/** Transcript states are one small read per episode; this many at a time. */
+const READS_AT_ONCE = 6;
+const REMEMBERED = 5_000;
+/** Subscribing reads the whole feed and its images before it answers. */
+const SUBSCRIBE_TIMEOUT_MS = 90_000;
+/** PodFetch reads an iTunes id into 32 bits. */
+const MAX_ITUNES_ID = 2 ** 31 - 1;
+const LIST_DESCRIPTION_CHARS = 400;
+
+const REMEDY_AUTH =
+    'Set api_key to the key on the profile page of a PodFetch user with the role admin or uploader. PodFetch also takes one from its API_KEY environment variable.';
+
+type RawPodcast = {
+    id?: unknown;
+    name?: unknown;
+    directory_id?: unknown;
+    rssfeed?: unknown;
+    summary?: unknown;
+    language?: unknown;
+    author?: unknown;
+    keywords?: unknown;
+};
+type RawEpisode = {
+    id?: unknown;
+    podcast_id?: unknown;
+    episode_id?: unknown;
+    name?: unknown;
+    date_of_recording?: unknown;
+    total_time?: unknown;
+    description?: unknown;
+    status?: unknown;
+    download_time?: unknown;
+};
+type RawTranscript = { source?: unknown; status?: unknown; error?: unknown };
+type RawSegment = { startMs?: unknown; speaker?: unknown; text?: unknown };
+type RawFound = { collectionId?: unknown; collectionName?: unknown; artistName?: unknown; trackCount?: unknown; releaseDate?: unknown };
+
+/**
+ * A show and an episode as this adapter keeps them, copied field by field.
+ * PodFetch's own rows carry the feed address, which holds the key of a private
+ * feed, and links to PodFetch with its API key in them, so a row is never
+ * passed on or spread.
+ */
+type Show = { id: string; title: string; language?: string; author?: string; summary?: string; keywords?: string; directoryId?: string };
+type Episode = {
+    id: string;
+    /** The id PodFetch's own episode routes take. New on every subscription, and of no use to a caller. */
+    routeId: string;
+    podcastId: string;
+    title: string;
+    date?: string;
+    seconds?: number;
+    hasAudio: boolean;
+    downloadedAt?: string;
+    description?: string;
+};
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
+const ANY_URL = /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi;
+/** Show notes are HTML, and their links can carry the listener's key. */
+const plain = (html: string): string => html.replace(/<[^>]*>/g, ' ').replace(ANY_URL, '[link]').replace(/\s+/g, ' ').trim();
+const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max).replace(/\s+\S*$/, '')}...`);
+const fence = fencer('podfetch');
+
+function showOf(raw: RawPodcast): Show | undefined {
+    const id = str(raw.id);
+    if (id === undefined) return undefined;
+    const language = str(raw.language);
+    const author = str(raw.author);
+    const summary = str(raw.summary);
+    const keywords = str(raw.keywords);
+    const directoryId = str(raw.directory_id);
+    return {
+        id,
+        title: str(raw.name) ?? 'untitled',
+        ...(language === undefined ? {} : { language }),
+        ...(author === undefined ? {} : { author }),
+        ...(summary === undefined ? {} : { summary }),
+        ...(keywords === undefined ? {} : { keywords }),
+        ...(directoryId === undefined ? {} : { directoryId })
+    };
+}
+
+function episodeOf(raw: RawEpisode): Episode | undefined {
+    const id = str(raw.id);
+    const routeId = str(raw.episode_id);
+    const podcastId = str(raw.podcast_id);
+    if (id === undefined || routeId === undefined || podcastId === undefined) return undefined;
+    const date = str(raw.date_of_recording);
+    const downloadedAt = str(raw.download_time);
+    const description = str(raw.description);
+    return {
+        id,
+        routeId,
+        podcastId,
+        title: str(raw.name) ?? 'untitled',
+        hasAudio: raw.status === true,
+        ...(date === undefined ? {} : { date }),
+        ...(typeof raw.total_time === 'number' && raw.total_time > 0 ? { seconds: raw.total_time } : {}),
+        ...(downloadedAt === undefined ? {} : { downloadedAt }),
+        ...(description === undefined ? {} : { description })
+    };
+}
+
+/** `en` of `en-US`. A feed that spells its language out (`English`) has named none that can be compared. */
+const primaryLanguage = (tag: string | undefined): string | undefined => /^([a-z]{2,3})(?:[-_].*)?$/i.exec(tag?.trim() ?? '')?.[1]?.toLowerCase();
+
+/** PodFetch stores the speech service's answer as text, so its status and words are all there is to go by. */
+function failureOf(error: string | undefined): EpisodeStatus {
+    const text = error ?? '';
+    const status = /HTTP status (\d{3})/.exec(text)?.[1];
+    if (status === '429' || status === '503') return { state: 'failed', reason: 'busy', message: 'The speech service was busy.' };
+    if (status === '413' || /longer than|too long/i.test(text)) return { state: 'failed', reason: 'too_long', message: 'The speech service does not take a recording this long.' };
+    if (/no downloaded audio/i.test(text)) return { state: 'failed', reason: 'no_audio', message: 'PodFetch had no audio file for this episode.' };
+    const detail = clip(text.replace(ANY_URL, '[link]').replace(/^Initial error: |Error context:\s*$/g, '').replace(/\s+/g, ' ').trim(), 300);
+    return { state: 'failed', reason: 'other', message: `The transcription failed${detail === '' ? '.' : `: ${fence(detail, 'error')}`}` };
+}
+
+/** Kept outside the adapter: a config reload builds a new one, and a running fetch must stay visible to it. */
+const runs = new Map<string, FetchRun>();
+
+/** Oldest first out, so a long-lived server does not keep every episode it ever listed. */
+function remember<V>(map: Map<string, V>, key: string, value: V): void {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > REMEMBERED) map.delete(map.keys().next().value ?? key);
+}
+
+async function eachOf<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+    const out: R[] = [];
+    for (let i = 0; i < items.length; i += READS_AT_ONCE) out.push(...(await Promise.all(items.slice(i, i + READS_AT_ONCE).map(work))));
+    return out;
+}
+
+export type EpisodeView = { episode: PodcastEpisode; podcast: string; language?: string; status: EpisodeStatus };
+type Subscription = { externalId: string; title?: string; existing?: { id: string; title: string } };
+
+/**
+ * PodFetch's JSON API, written and captured against tag v6.1.0.
+ *
+ * Podcasts are searched only when asked for by kind: a directory search sends
+ * its words to Apple, and a film lookup has no reason to.
+ */
+export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDetailCapable {
+    readonly type: ServiceId = 'podfetch';
+    readonly id: string;
+    readonly instance?: string | undefined;
+    readonly searchKind: SearchKind = 'podcast';
+    readonly #http: ServiceHttp;
+    readonly #languages: readonly string[] | undefined;
+    readonly #maxMinutes: number | undefined;
+    readonly #timing: FetchTiming;
+    readonly #resolve: Resolve | undefined;
+    /** Which show and route an episode id belongs to. PodFetch has no read by this id. */
+    readonly #known = new Map<string, { routeId: string; podcastId: string }>();
+    /** Names from the last directory searches, so a preview can say what an iTunes id is. */
+    readonly #found = new Map<string, string>();
+
+    constructor(config: ConfigByService['podfetch'], fetchImpl: typeof fetch = fetch, opts: { timing?: FetchTiming; resolve?: Resolve } = {}) {
+        this.instance = config.name;
+        this.id = instanceId('podfetch', config.name);
+        this.#http = new ServiceHttp(this.id, config, { ...apiKeyHeader('X-API-Key', config.api_key), remedy: REMEDY_AUTH }, fetchImpl, { apiRoot: API });
+        this.#languages = config.transcribe_languages?.map(l => l.toLowerCase());
+        this.#maxMinutes = config.transcribe_max_minutes;
+        this.#timing = opts.timing ?? FETCH_TIMING;
+        this.#resolve = opts.resolve;
+    }
+
+    async getVersion(): Promise<string> {
+        const { version } = await this.#http.get<{ version?: unknown }>(`${API}/info`);
+        const number = /\d+\.\d+\.\d+/.exec(str(version) ?? '')?.[0];
+        if (number === undefined) throw new ServiceError('UpstreamError', this.id, 'its info page names no version');
+        return number;
+    }
+
+    async testConnection(): Promise<ConnectionDiagnosis> {
+        return diagnoseConnection(this.id, this.type, () => this.getVersion());
+    }
+
+    // --- search ---
+
+    async search(query: string, source: SearchSource, kind?: SearchKind): Promise<SearchHit[]> {
+        const words = query.trim();
+        // Dots alone would be read as a relative path.
+        if (kind !== 'podcast' || source === 'indexers' || /^\.*$/.test(words)) return [];
+        return source === 'discover' ? this.#searchDirectory(words) : this.#searchSubscribed(words);
+    }
+
+    async #searchDirectory(words: string): Promise<SearchHit[]> {
+        const body = await this.#http.get<{ results?: unknown }>(`${API}/podcasts/0/${encodeURIComponent(words)}/search`);
+        const rows = Array.isArray(body.results) ? (body.results as RawFound[]) : [];
+        return rows.flatMap(row => {
+            const title = str(row.collectionName);
+            if (typeof row.collectionId !== 'number' || title === undefined) return [];
+            const itunes = String(row.collectionId);
+            const author = str(row.artistName);
+            const latest = str(row.releaseDate);
+            remember(this.#found, itunes, title);
+            const hit: SearchHit = {
+                service: this.id,
+                source: 'discover',
+                kind: 'podcast',
+                id: itunes,
+                title: fence(title, 'title'),
+                ids: { itunes },
+                ...(author === undefined ? {} : { artist: fence(author, 'author') }),
+                ...(typeof row.trackCount === 'number' ? { episodeCount: row.trackCount } : {}),
+                ...(latest === undefined ? {} : { publishDate: latest })
+            };
+            return [hit];
+        });
+    }
+
+    async #searchSubscribed(words: string): Promise<SearchHit[]> {
+        const wanted = literalTitle(words).split(' ').filter(w => w !== '');
+        const [shows, whole] = await Promise.all([this.#shows(), this.#episodesWith(words)]);
+        // PodFetch finds the words only side by side. Apart, the longest one finds the candidates.
+        const longest = [...wanted].sort((a, b) => b.length - a.length)[0];
+        const holdsAll = (text: string): boolean => {
+            const held = literalTitle(text);
+            return wanted.every(w => held.includes(w));
+        };
+        const episodes =
+            whole.length > 0 || wanted.length < 2 || longest === undefined
+                ? whole
+                : (await this.#episodesWith(longest)).filter(e => holdsAll(`${e.title} ${e.description ?? ''}`));
+        const byId = new Map(shows.map(s => [s.id, s]));
+        return [
+            ...shows.filter(s => wanted.length > 0 && holdsAll(s.title)).map(
+                (s): SearchHit => ({
+                    service: this.id,
+                    source: 'library',
+                    kind: 'podcast',
+                    id: s.id,
+                    title: fence(s.title, 'title'),
+                    ids: {},
+                    ...(s.author === undefined ? {} : { artist: fence(s.author, 'author') })
+                })
+            ),
+            ...episodes.map((e): SearchHit => {
+                const show = byId.get(e.podcastId);
+                const { id, title, date, minutes, audio } = this.#view(e);
+                return {
+                    service: this.id,
+                    source: 'library',
+                    kind: 'episode',
+                    id,
+                    title,
+                    ids: {},
+                    hasFile: audio,
+                    ...(show === undefined ? {} : { podcast: fence(show.title, 'title') }),
+                    ...(date === undefined ? {} : { date }),
+                    ...(minutes === undefined ? {} : { minutes })
+                };
+            })
+        ];
+    }
+
+    async #episodesWith(words: string): Promise<Episode[]> {
+        const rows = await this.#http.getArray<RawEpisode>(`${API}/podcasts/${encodeURIComponent(words)}/query`);
+        return rows.flatMap(row => this.#learn(row));
+    }
+
+    /** The transcript state of each episode among `hits`, for the page a search returns. */
+    async addTranscriptStates(hits: readonly SearchHit[]): Promise<SearchHit[]> {
+        return eachOf(hits, async hit => {
+            if (hit.kind !== 'episode' || hit.service !== this.id) return hit;
+            const { status } = await this.episode(hit.id);
+            return { ...hit, transcript: status };
+        });
+    }
+
+    // --- details ---
+
+    async getMediaDetails(id: string, opts: { includeEpisodes: boolean; episodeLimit: number; episode?: string }): Promise<MediaDetails> {
+        const show = await this.#show(id);
+        let listed: Episode[];
+        let complete: boolean;
+        let match: { certain: boolean; reason: string; count: number } | undefined;
+        if (opts.episode === undefined) {
+            ({ episodes: listed, complete } = await this.#episodes(id, opts.episodeLimit + 1));
+        } else {
+            const all = await this.#episodes(id, Infinity);
+            const found = matchEpisodes(all.episodes, opts.episode);
+            listed = found.episodes;
+            complete = true;
+            match = { certain: found.certain, reason: found.reason, count: found.episodes.length };
+        }
+        const shown = listed.slice(0, opts.episodeLimit);
+        const descriptionChars = shown.length > 5 ? LIST_DESCRIPTION_CHARS : 2_000;
+        const episodes = await eachOf(shown, async (e): Promise<PodcastEpisode> => ({
+            ...this.#view(e),
+            transcript: this.#status(e.id, await this.#facts(e, show)),
+            ...(opts.includeEpisodes && e.description !== undefined ? { description: fence(clip(plain(e.description), descriptionChars), 'description') } : {})
+        }));
+        return {
+            service: this.id,
+            kind: 'podcast',
+            id: show.id,
+            title: fence(show.title, 'title'),
+            ids: {},
+            ...(show.summary === undefined ? {} : { overview: fence(plain(show.summary), 'summary') }),
+            podcast: {
+                ...(show.author === undefined ? {} : { author: fence(show.author, 'author') }),
+                ...(show.language === undefined ? {} : { language: fence(show.language, 'language') }),
+                ...(show.keywords === undefined ? {} : { categories: fence(show.keywords, 'keywords') }),
+                ...(match === undefined ? {} : { match: { certain: match.certain, reason: match.reason } }),
+                episodes,
+                ...(complete && opts.episode === undefined ? { episodeCount: listed.length } : {}),
+                ...(match === undefined ? {} : { matchCount: match.count }),
+                ...(listed.length > shown.length || !complete ? { episodesTruncated: true } : {})
+            }
+        };
+    }
+
+    #view(e: Episode): PodcastEpisode {
+        return {
+            id: e.id,
+            title: fence(e.title, 'title'),
+            ...(e.date === undefined ? {} : { date: e.date.slice(0, 10) }),
+            ...(e.seconds === undefined ? {} : { minutes: Math.max(1, Math.round(e.seconds / 60)) }),
+            audio: e.hasAudio
+        };
+    }
+
+    async #shows(): Promise<Show[]> {
+        return (await this.#http.getArray<RawPodcast>(`${API}/podcasts`)).flatMap(raw => showOf(raw) ?? []);
+    }
+
+    async #show(id: string): Promise<Show> {
+        const missing = (): ServiceError =>
+            new ServiceError('NotFound', this.id, 'there is no subscribed podcast with that id', {
+                remedy: 'Take the id from a search_media row with `kind: "podcast"` and `source: "library"`.'
+            });
+        if (!UUID.test(id)) throw missing();
+        try {
+            const show = showOf(await this.#http.get<RawPodcast>(`${API}/podcasts/${id}`));
+            if (show !== undefined) return show;
+        } catch (err) {
+            if (!(err instanceof ServiceError) || err.kind !== 'NotFound') throw err;
+        }
+        throw missing();
+    }
+
+    /**
+     * Newest first. PodFetch pages by "older than the last one's date", which
+     * loses the rest of a group of episodes with one date at the end of a page.
+     * `~` sorts after every character of a date, so that date is read again
+     * and the known episodes dropped.
+     */
+    async #episodes(podcastId: string, atLeast: number): Promise<{ episodes: Episode[]; complete: boolean }> {
+        const seen = new Map<string, Episode>();
+        let cursor: string | undefined;
+        for (let page = 0; page < MAX_PAGES; page += 1) {
+            const rows = await this.#http.getArray<{ podcastEpisode?: RawEpisode }>(
+                `${API}/podcasts/${podcastId}/episodes${cursor === undefined ? '' : `?last_podcast_episode=${encodeURIComponent(cursor)}`}`
+            );
+            const before = seen.size;
+            const episodes = rows.flatMap(row => this.#learn(row.podcastEpisode ?? {}));
+            for (const e of episodes) if (!seen.has(e.id)) seen.set(e.id, e);
+            const last = episodes.at(-1)?.date;
+            if (rows.length < PAGE || last === undefined) return { episodes: [...seen.values()], complete: true };
+            if (seen.size >= atLeast) return { episodes: [...seen.values()], complete: false };
+            // A whole page of one date: only the strict cursor gets past it.
+            cursor = seen.size === before ? last : `${last}~`;
+        }
+        return { episodes: [...seen.values()], complete: false };
+    }
+
+    #learn(raw: RawEpisode): Episode[] {
+        const episode = episodeOf(raw);
+        if (episode === undefined) return [];
+        remember(this.#known, episode.id, { routeId: episode.routeId, podcastId: episode.podcastId });
+        return [episode];
+    }
+
+    // --- one episode ---
+
+    /** Where an episode stands. The id is PodFetch's own, so it holds after a restart of either side. */
+    async episode(id: string): Promise<EpisodeView> {
+        const { episode, show } = await this.#episode(id);
+        const facts = await this.#facts(episode, show);
+        return {
+            episode: this.#view(episode),
+            podcast: fence(show.title, 'title'),
+            ...(show.language === undefined ? {} : { language: show.language }),
+            status: this.#status(id, facts)
+        };
+    }
+
+    async #episode(id: string): Promise<{ episode: Episode; show: Show }> {
+        const missing = (): ServiceError =>
+            new ServiceError('NotFound', this.id, 'there is no episode with that id', {
+                remedy: 'Take the id from an episode row of get_media_details or search_media with `kind: "podcast"`.'
+            });
+        if (!UUID.test(id)) throw missing();
+        try {
+            let known = this.#known.get(id);
+            if (known === undefined) {
+                const show = showOf(await this.#http.get<RawPodcast>(`${API}/podcasts/reverse/episode/${id}`));
+                if (show === undefined) throw missing();
+                await this.#episodes(show.id, Infinity);
+                known = this.#known.get(id);
+                if (known === undefined) throw missing();
+            }
+            const [row, show] = await Promise.all([
+                this.#http.get<{ podcastEpisode?: RawEpisode }>(`${API}/episodes/${known.routeId}`),
+                this.#show(known.podcastId)
+            ]);
+            const episode = episodeOf(row.podcastEpisode ?? {});
+            if (episode === undefined || episode.id !== id) throw missing();
+            return { episode, show };
+        } catch (err) {
+            if (err instanceof ServiceError && err.kind === 'NotFound') {
+                this.#known.delete(id);
+                throw missing();
+            }
+            throw err;
+        }
+    }
+
+    async #facts(episode: Episode, show: Show): Promise<EpisodeFacts & { source?: 'feed' | 'generated' }> {
+        const rows = await this.#http.getArray<RawTranscript>(`${API}/podcasts/episodes/${episode.id}/transcripts`);
+        const has = (source: string, ...statuses: string[]): boolean => rows.some(r => r.source === source && statuses.includes(String(r.status)));
+        const failed = rows.find(r => r.source === 'generated' && r.status === 'failed');
+        const source = has('feed', 'parsed') ? 'feed' : has('generated', 'parsed') ? 'generated' : undefined;
+        return {
+            hasAudio: episode.hasAudio,
+            downloadedAt: episode.downloadedAt,
+            publisherPending: has('feed', 'pending', 'downloaded'),
+            hasTranscript: source !== undefined,
+            job: has('generated', 'running') ? 'running' : has('generated', 'pending') ? 'waiting' : failed !== undefined ? 'failed' : 'none',
+            failure: failed === undefined ? undefined : failureOf(str(failed.error)),
+            refusal: this.#refusal(episode, show),
+            ...(source === undefined ? {} : { source })
+        };
+    }
+
+    #status(id: string, facts: EpisodeFacts & { source?: 'feed' | 'generated' }): EpisodeStatus {
+        if (facts.hasTranscript) return { state: 'ready', ...(facts.source === undefined ? {} : { source: facts.source }) };
+        if (facts.job === 'running') return { state: 'transcribing', message: 'It is being transcribed.' };
+        const run = runs.get(this.#runKey(id));
+        if (run?.now !== undefined) return run.now;
+        if (facts.job === 'waiting') return { state: 'queued', message: 'Waiting to be transcribed.' };
+        if (facts.refusal !== undefined && !facts.publisherPending) return facts.refusal;
+        if (run?.ended !== undefined) return run.ended;
+        if (facts.failure !== undefined) return facts.failure;
+        return facts.hasAudio
+            ? { state: 'downloaded', message: 'The audio is there, but no transcript yet.' }
+            : { state: 'not_fetched', message: 'No audio and no transcript yet.' };
+    }
+
+    /** The settings' say on transcribing. A publisher's transcript is never held back by them. */
+    #refusal(episode: Episode, show: Show): EpisodeStatus | undefined {
+        const spoken = primaryLanguage(show.language);
+        if (this.#languages !== undefined && spoken !== undefined && !this.#languages.some(l => primaryLanguage(l) === spoken)) {
+            return {
+                state: 'refused',
+                reason: 'language',
+                message: `The podcast is in "${spoken}", and only ${this.#languages.join(', ')} may be transcribed (transcribe_languages). The feed has no transcript of its own.`
+            };
+        }
+        if (this.#maxMinutes !== undefined && episode.seconds !== undefined && episode.seconds > this.#maxMinutes * 60) {
+            return {
+                state: 'refused',
+                reason: 'too_long',
+                message: `The episode is ${Math.ceil(episode.seconds / 60)} minutes long, and at most ${this.#maxMinutes} may be transcribed (transcribe_max_minutes). The feed has no transcript of its own.`
+            };
+        }
+        return undefined;
+    }
+
+    /** What a preview should say about what it cannot know yet. */
+    transcriptionDoubts(view: EpisodeView): string[] {
+        const doubts: string[] = [];
+        if (this.#languages !== undefined && primaryLanguage(view.language) === undefined) {
+            doubts.push(`The feed names no usable language, so it is transcribed as if it were ${this.#languages.join(' or ')}. The text of another language would be wrong.`);
+        }
+        if (this.#maxMinutes !== undefined && view.episode.minutes === undefined) {
+            doubts.push(`The feed gives no length. If the file turns out longer than ${this.#maxMinutes} minutes, it is downloaded but not transcribed.`);
+        }
+        return doubts;
+    }
+
+    isWatched(id: string): boolean {
+        return runs.get(this.#runKey(id))?.live === true;
+    }
+
+    #runKey(id: string): string {
+        return `${this.id} ${id}`;
+    }
+
+    /** Downloads and transcribes what is missing. Returns once the first step is under way. */
+    async fetchEpisode(id: string): Promise<EpisodeView> {
+        const view = await this.episode(id);
+        const key = this.#runKey(id);
+        if (isFinal(view.status) || runs.get(key)?.live === true) return view;
+        const { routeId } = this.#known.get(id) ?? (await this.#episode(id)).episode;
+        const run = new FetchRun(
+            {
+                read: async () => {
+                    const { episode, show } = await this.#episode(id);
+                    return this.#facts(episode, show);
+                },
+                download: () => this.#http.put(`${API}/podcasts/${routeId}/episodes/download`, undefined, true),
+                transcribe: () => this.#transcribe(id)
+            },
+            this.#timing
+        );
+        remember(runs, key, run);
+        await run.start();
+        return this.episode(id);
+    }
+
+    async #transcribe(id: string): Promise<void> {
+        try {
+            await this.#http.post(`${API}/podcasts/episodes/${id}/transcribe`, undefined, true);
+        } catch (err) {
+            if (err instanceof ServiceError && err.status === 503) {
+                throw new ServiceError('UpstreamError', this.id, 'PodFetch has no speech service set up', {
+                    remedy: 'Set TRANSCRIPTION_API_BASE_URL and TRANSCRIPTION_MODEL on PodFetch.',
+                    status: 503
+                });
+            }
+            throw err;
+        }
+    }
+
+    /** The state once nothing more is going on, or as it is after `ms`. */
+    async waitForEpisode(id: string, ms: number, pollMs = 3_000): Promise<EpisodeView> {
+        const until = Date.now() + ms;
+        for (;;) {
+            const view = await this.episode(id);
+            const { state } = view.status;
+            const moving = state === 'queued' || state === 'transcribing' || this.isWatched(id);
+            if (!moving || Date.now() + pollMs > until) return view;
+            await sleep(pollMs);
+        }
+    }
+
+    async transcript(id: string): Promise<TranscriptSegment[]> {
+        const { segments } = await this.#http.get<{ segments?: unknown }>(`${API}/podcasts/episodes/${id}/transcript`, { timeoutMs: 30_000 });
+        if (!Array.isArray(segments)) throw new ServiceError('UpstreamError', this.id, 'the transcript has no segments');
+        return (segments as RawSegment[]).flatMap(s => {
+            if (typeof s.text !== 'string') return [];
+            const speaker = str(s.speaker);
+            return [{ text: s.text, ...(typeof s.startMs === 'number' ? { startMs: s.startMs } : {}), ...(speaker === undefined ? {} : { speaker }) }];
+        });
+    }
+
+    // --- subscribing ---
+
+    /** Checks an `external_id` and says what it would subscribe to. Errors never repeat a feed address. */
+    async lookupSubscription(externalId: string): Promise<Subscription> {
+        const given = externalId.trim();
+        if (/^\d+$/.test(given)) {
+            if (Number(given) === 0 || Number(given) > MAX_ITUNES_ID) {
+                throw new ServiceError('NotFound', this.id, 'PodFetch cannot take that iTunes id', { remedy: 'Use the feed address of the podcast instead.' });
+            }
+            // A show subscribed by its feed has a random number here, of at most seven digits.
+            const existing = (await this.#shows()).find(s => s.directoryId === given);
+            const title = this.#found.get(given);
+            return {
+                externalId: given,
+                ...(title === undefined ? {} : { title: fence(title, 'title') }),
+                ...(existing === undefined ? {} : { existing: { id: existing.id, title: fence(existing.title, 'title') } })
+            };
+        }
+        const checked = await checkPublicUrl(given, this.#resolve);
+        if ('refused' in checked) {
+            throw new ServiceError('NotFound', this.id, `that external_id cannot be used: ${checked.refused}`, {
+                remedy: 'Pass `ids.itunes` of a search_media `source: "discover"` row with `kind: "podcast"`, or the public address of a podcast feed.'
+            });
+        }
+        const rows = await this.#http.getArray<RawPodcast>(`${API}/podcasts`);
+        const same = rows.find(raw => sameAddress(raw.rssfeed, checked.url));
+        const existing = same === undefined ? undefined : showOf(same);
+        return { externalId: given, ...(existing === undefined ? {} : { existing: { id: existing.id, title: fence(existing.title, 'title') } }) };
+    }
+
+    async subscribe(externalId: string): Promise<{ id: string; title: string }> {
+        const itunes = /^\d+$/.test(externalId);
+        let raw: RawPodcast;
+        try {
+            raw = itunes
+                ? await this.#http.post<RawPodcast>(`${API}/podcasts/itunes`, { trackId: Number(externalId), userId: 0 }, false, { timeoutMs: SUBSCRIBE_TIMEOUT_MS })
+                : await this.#http.post<RawPodcast>(`${API}/podcasts/feed`, { rssFeedUrl: externalId }, false, { timeoutMs: SUBSCRIBE_TIMEOUT_MS });
+        } catch (err) {
+            if (!(err instanceof ServiceError)) throw err;
+            if (err.status === 409) throw new ServiceError('UpstreamError', this.id, 'that podcast is already subscribed', { status: 409 });
+            if (err.status === 400) {
+                throw new ServiceError('NotFound', this.id, itunes ? 'iTunes has no podcast with that id' : 'that address does not lead to a podcast feed', { status: 400 });
+            }
+            throw err;
+        }
+        const show = showOf(raw);
+        if (show === undefined) throw new ServiceError('UpstreamError', this.id, 'PodFetch did not say which podcast it added');
+        return { id: show.id, title: fence(show.title, 'title') };
+    }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function sameAddress(stored: unknown, url: URL): boolean {
+    try {
+        return new URL(String(stored)).href === url.href;
+    } catch {
+        return false;
+    }
+}

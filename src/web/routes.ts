@@ -1433,7 +1433,14 @@ function instanceFieldsFrom(form: Record<string, unknown>, stored?: string): Ins
         ...(Number.isFinite(timeout) && timeout > 0 ? { timeout_ms: Math.trunc(timeout) } : {}),
         safe_write: on(form.safe_write),
         destructive: on(form.destructive),
-        allow_metadata_repair: on(form.allow_metadata_repair)
+        allow_metadata_repair: on(form.allow_metadata_repair),
+        // Only when the card has them: another service's card, or the add dialog, sends neither.
+        ...(form.transcribe_languages === undefined
+            ? {}
+            : { transcribe_languages: str(form.transcribe_languages).split(/[\s,]+/).filter(l => l !== '') }),
+        ...(form.transcribe_max_minutes === undefined
+            ? {}
+            : { transcribe_max_minutes: str(form.transcribe_max_minutes).trim() === '' ? null : Number(str(form.transcribe_max_minutes)) })
     };
 }
 

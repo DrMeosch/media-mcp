@@ -26,7 +26,8 @@ export const ServiceIdSchema = z.enum([
     'shelfmark',
     'grimmory',
     'suggestarr',
-    'tracearr'
+    'tracearr',
+    'podfetch'
 ]);
 export type ServiceId = z.infer<typeof ServiceIdSchema>;
 
@@ -255,6 +256,18 @@ const PasswordServiceSchema = z.strictObject({
 });
 type PasswordServiceConfig = z.infer<typeof PasswordServiceSchema>;
 
+/** A language tag as a feed gives it: `en`, `en-US`. */
+const LanguageSchema = z.string().trim().regex(/^[a-z]{2,3}(-[a-z0-9]+)*$/i, 'must be a language code such as en');
+
+/** Left out, neither setting limits anything: PodFetch's speech service then gets every episode asked for. */
+const PodfetchServiceSchema = z.strictObject({
+    ...BaseServiceShape,
+    ...ApiKeyShape,
+    transcribe_languages: z.array(LanguageSchema).min(1).optional(),
+    transcribe_max_minutes: z.number().int().positive().max(100_000).optional()
+});
+type PodfetchServiceConfig = z.infer<typeof PodfetchServiceSchema>;
+
 export type AnyServiceConfig = KeyedServiceConfig | MultiUserServiceConfig | PlexServiceConfig | CredentialServiceConfig;
 
 /**
@@ -313,6 +326,7 @@ export type ConfigByService = {
     grimmory: For<'grimmory', GrimmoryServiceConfig>;
     suggestarr: For<'suggestarr', KeyedServiceConfig>;
     tracearr: For<'tracearr', KeyedServiceConfig>;
+    podfetch: For<'podfetch', Instanced<PodfetchServiceConfig>>;
 };
 
 /**
@@ -481,7 +495,8 @@ const SERVICES = {
     // Single only: one SuggestArr files one stack's automated requests into one Seerr.
     suggestarr: readOnly(KeyedServiceSchema),
     // Single only: one Tracearr records every media server of a household.
-    tracearr: readOnly(KeyedServiceSchema)
+    tracearr: readOnly(KeyedServiceSchema),
+    podfetch: multi(PodfetchServiceSchema)
 } satisfies Record<ServiceId, { schema: z.ZodType; traits: ServiceTraits }>;
 
 export const serviceTraits = (type: ServiceId): ServiceTraits => SERVICES[type].traits;

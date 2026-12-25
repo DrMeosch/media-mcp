@@ -63,6 +63,7 @@ body:
         - label: Grimmory
         - label: SuggestArr
         - label: Tracearr
+        - label: PodFetch
 
   - type: input
     id: service-versions

@@ -9,6 +9,7 @@ import { EmbyAdapter } from './emby.ts';
 import { JellyfinAdapter } from './jellyfin.ts';
 import { LidarrAdapter } from './lidarr.ts';
 import { NzbgetAdapter } from './nzbget.ts';
+import { PodfetchAdapter } from './podfetch.ts';
 import { PlexAdapter } from './plex.ts';
 import { ProfilarrAdapter } from './profilarr.ts';
 import { ReclaimerrAdapter } from './reclaimerr.ts';
@@ -110,5 +111,7 @@ function buildAdapter(instance: ServiceInstance): ServiceAdapter {
             return new SuggestarrAdapter(instance.config);
         case 'tracearr':
             return new TracearrAdapter(instance.config);
+        case 'podfetch':
+            return new PodfetchAdapter(instance.config);
     }
 }

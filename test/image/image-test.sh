@@ -53,7 +53,7 @@ sed "s/@TOKEN_SHA256@/$(printf %s "$token" | sha256sum | cut -d' ' -f1)/" "$here
 chmod 644 "$work/config.yaml"
 docker create --name "$name" --network "$name" "${limits[@]}" \
     --env RADARR_API_KEY=made-up --env SONARR_API_KEY=made-up --env LIDARR_API_KEY=made-up \
-    --env PROWLARR_API_KEY=made-up --env PLEX_TOKEN=made-up "${start[@]}" > /dev/null
+    --env PROWLARR_API_KEY=made-up --env PLEX_TOKEN=made-up --env PODFETCH_API_KEY=made-up "${start[@]}" > /dev/null
 docker cp "$work/config.yaml" "$name:/config/config.yaml"
 docker start "$name" > /dev/null
 

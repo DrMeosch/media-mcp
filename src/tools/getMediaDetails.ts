@@ -7,6 +7,7 @@ import { servicesOnly } from '../core/gather.ts';
 import { filmOrSeriesMatch, isFilmOrSeries, type FilmOrSeries } from '../core/resolver.ts';
 import { DetailSchema, LimitSchema, READ_ONLY, listText, toolInput, type DetailLevel } from '../core/shape.ts';
 import { titled } from '../core/labels.ts';
+import { episodeLine, podcastSummary } from './episodeText.ts';
 import { libraryLine, withShownTags } from './getLibrary.ts';
 import { logger } from '../core/logger.ts';
 import { enrichWithImdb } from '../metadata/enrich.ts';
@@ -28,19 +29,26 @@ import { cardFromDetails } from '../ui/mediaCards.ts';
  */
 export async function buildGetMediaDetails(
     adapters: readonly ServiceAdapter[],
-    opts: { service: ServiceId; instance?: string | undefined; id: string; detail: DetailLevel; limit: number },
+    opts: { service: ServiceId; instance?: string | undefined; id: string; episode?: string; detail: DetailLevel; limit: number },
     dataset?: ImdbDataset
 ): Promise<MediaDetails> {
     const adapter = resolveInstance(adapters, opts.service, opts.instance);
     if (!hasMediaDetails(adapter)) {
         throw new ServiceError('NotFound', adapter.id, `${adapter.id} has no media details to return`, {
-            remedy: 'Only radarr, sonarr, whisparr, lidarr, jellyfin, emby, plex and grimmory can answer get_media_details.'
+            remedy: 'Only radarr, sonarr, whisparr, lidarr, jellyfin, emby, plex, grimmory and podfetch can answer get_media_details.'
+        });
+    }
+    // Dropping it would answer about the whole item as if that were the episode asked for.
+    if (opts.episode !== undefined && adapter.type !== 'podfetch') {
+        throw new ServiceError('NotFound', adapter.id, '`episode` finds an episode of a podcast', {
+            remedy: 'Drop it. A series lists its episodes at `detail: "full"`.'
         });
     }
 
     const details = await adapter.getMediaDetails(opts.id, {
         includeEpisodes: opts.detail === 'full',
-        episodeLimit: opts.limit
+        episodeLimit: opts.limit,
+        ...(opts.episode === undefined ? {} : { episode: opts.episode })
     });
 
     // A single-item array through the same function the library uses, so one
@@ -102,6 +110,7 @@ type MediaDetailsQuery = {
     service?: ServiceId;
     instance?: string | undefined;
     id?: string;
+    episode?: string;
     detail: DetailLevel;
     limit: number;
 };
@@ -315,10 +324,15 @@ export async function resolveMediaDetails(
             service: opts.service,
             ...(opts.instance === undefined ? {} : { instance: opts.instance }),
             id: opts.id,
+            ...(opts.episode === undefined ? {} : { episode: opts.episode }),
             detail: opts.detail,
             limit: opts.limit
         }, dataset);
         return withCleanup(adapters, details);
+    }
+
+    if (opts.episode !== undefined) {
+        throw new Error('`episode` needs `service: "podfetch"` and the `id` of the podcast. search_media with `kind: "podcast"` finds it.');
     }
 
     if (opts.query === undefined) {
@@ -354,6 +368,8 @@ function recordLine(result: MediaDetails | ResolvedMediaDetails): string {
         const id = result.ids[source];
         if (id !== undefined) facts.push(`${source}:${id}`);
     }
+    if (result.podcast?.author !== undefined) facts.push(`by ${result.podcast.author}`);
+    if (result.podcast?.language !== undefined) facts.push(`language ${result.podcast.language}`);
     if (result.hasFile === false) facts.push('no file');
     // A book's `monitored` is always false: Grimmory monitors nothing.
     if (result.monitored !== undefined && result.kind !== 'book') facts.push(result.monitored ? 'monitored' : 'unmonitored');
@@ -370,15 +386,21 @@ const GetMediaDetailsInput = toolInput({
         .describe(
             'A title, matched against every title the services know (original and alternate titles too). When other items match equally well, the answer carries `ambiguous: true` and their `candidates`. A title not in your library is refused with what a metadata lookup knows of it, so no other search is needed.'
         ),
-    service: serviceOf(['radarr', 'sonarr', 'whisparr', 'lidarr', 'jellyfin', 'emby', 'plex', 'grimmory']).optional().describe('With `id`: one service’s own view.'),
+    service: serviceOf(['radarr', 'sonarr', 'whisparr', 'lidarr', 'jellyfin', 'emby', 'plex', 'grimmory', 'podfetch']).optional().describe('With `id`: one service’s own view.'),
     instance: z.string().optional().describe(INSTANCE_PARAM_DESCRIPTION),
     id: z.string().min(1).optional().describe("The item's id within that service."),
+    episode: z
+        .string()
+        .min(1)
+        .max(300)
+        .optional()
+        .describe('[[podfetch: Of a podcast, one episode: its number, title words or `latest`. Unless `podcast.match.certain` is true, ask the user which of the listed episodes they mean.]]'),
     detail: DetailSchema,
     limit: LimitSchema
 });
 
 const GetMediaDetailsOutput = z.looseObject({
-    kind: z.enum(['movie', 'series', 'item', 'artist', 'book']),
+    kind: z.enum(['movie', 'series', 'item', 'artist', 'book', 'podcast']),
     title: z.string()
 });
 
@@ -398,7 +420,7 @@ export function registerGetMediaDetails(
             annotations: READ_ONLY,
             ...(mediaCards ? { _meta: mediaCardsToolMeta() } : {}),
             description:
-                'Everything known about one item. A title as `query` returns the merged record (acquisition, watch state, ratings, presence across services); `service` plus `id` returns that service\'s raw view, for checking a join that looks wrong. A series carries `seasons` with per-season watched, on-disk, aired and total counts[[sonarr|whisparr: , and `monitored`, the *arr\'s own flag: check it before delete_episode_files, because deleting a monitored season\'s files makes it download them again]]. At `detail: "full"` a series lists its episodes[[lidarr:  and a Lidarr artist its albums with their ids; `kind: "album"` in search_media finds one by title]]. `audioLanguages` (per episode for a series, on the record for a film) are the tracks read off the file: that, not a `MULTi` release name, answers "is the dub here". [[reclaimerr|maintainerr: With {{or: reclaimerr=Reclaimerr; maintainerr=Maintainerr}}, `cleanup` says what will delete or move it, and when.]] Field reference: arr://docs/get_media_details.' +
+                'Everything known about one item. A title as `query` returns the merged record (acquisition, watch state, ratings, presence across services); `service` plus `id` returns that service\'s raw view, for checking a join that looks wrong. A series carries `seasons` with per-season watched, on-disk, aired and total counts[[sonarr|whisparr: , and `monitored`, the *arr\'s own flag: check it before delete_episode_files, because deleting a monitored season\'s files makes it download them again]]. At `detail: "full"` a series lists its episodes[[lidarr:  and a Lidarr artist its albums with their ids; `kind: "album"` in search_media finds one by title]]. `audioLanguages` (per episode for a series, on the record for a film) are the tracks read off the file: that, not a `MULTi` release name, answers "is the dub here". [[reclaimerr|maintainerr: With {{or: reclaimerr=Reclaimerr; maintainerr=Maintainerr}}, `cleanup` says what will delete or move it, and when.]] [[podfetch: `service: "podfetch"` with `id` lists a podcast\'s newest episodes; `episode` finds one.]] Field reference: arr://docs/get_media_details.' +
                 withBoth(mediaServerIds, 'With two media servers, `media_servers` says which has it and under which `itemId`.'),
             /**
              * One item, and the only tool answering in two different shapes:
@@ -411,17 +433,18 @@ export function registerGetMediaDetails(
              * but `service: "lidarr"` plus an artist id answers with one, and it
              * is the route every artist refusal names for album ids. Without it
              * here the SDK rejects the result and the caller never sees it.
-             * `book` is Grimmory's, by `service` plus `id` only.
+             * `book` is Grimmory's and `podcast` PodFetch's, by `service` plus `id` only.
              */
             outputSchema: GetMediaDetailsOutput,
             inputSchema: GetMediaDetailsInput
         },
-        async ({ query, service, instance, id, detail, limit }, ctx) => {
+        async ({ query, service, instance, id, episode, detail, limit }, ctx) => {
             const result = await resolveMediaDetails(adapters, loader, {
                 ...(query === undefined ? {} : { query }),
                 ...(service === undefined ? {} : { service }),
                 ...(instance === undefined ? {} : { instance }),
                 ...(id === undefined ? {} : { id }),
+                ...(episode === undefined ? {} : { episode }),
                 detail,
                 limit
             }, dataset);
@@ -440,7 +463,9 @@ export function registerGetMediaDetails(
                       (result.episodes === undefined
                           ? ''
                           : ` ${result.episodes.length} of ${result.episodeCount ?? result.episodes.length} episode(s).`)
-                    : result.kind === 'book'
+                    : result.podcast !== undefined
+                      ? podcastSummary(result.service, result.podcast)
+                      : result.kind === 'book'
                       ? `book from ${result.service}${result.book === undefined ? '.' : `, in ${result.book.library}; ${result.book.formats.length === 0 ? 'no files.' : `formats: ${result.book.formats.map(f => f.format).join(', ')}.`}`}`
                       : `${result.kind} from ${result.service}` +
                       // `episodes` is only fetched at detail: full. Reporting
@@ -466,7 +491,7 @@ export function registerGetMediaDetails(
                 : undefined;
             const answer = 'display' in result ? withoutDisplay(result) : result;
             const others = 'candidates' in result ? (result.candidates ?? []) : [];
-            const text = listText(summary + cleanupNote, [recordLine(result), ...others.map(c => `also matched ${libraryLine(c)}`)], line => line);
+            const text = listText(summary + cleanupNote, [recordLine(result), ...others.map(c => `also matched ${libraryLine(c)}`), ...('podcast' in result ? (result.podcast?.episodes ?? []) : []).map(episodeLine)], line => line);
 
             return withCards({ content: [{ type: 'text' as const, text }], structuredContent: answer }, cards);
         }
