@@ -228,7 +228,7 @@ arrives here with its next version. The steps, for reading the code:
    test fails if a service id has no icon.
 10. **Document it** in `docs/configuration.md` (its config block) and
     `docs/tools.md` (what each tool now says about it), and add it to the
-    service line, requirements and thanks in the README.
+    service line and requirements in the README.
 
 An adapter must:
 

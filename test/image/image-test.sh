@@ -29,12 +29,15 @@ limits=(--memory 512m --memory-swap 512m --cpus 1 --pids-limit 128 --security-op
 start=(--entrypoint /bin/sh "$image" -c
     "grep -qx '  password_hash: disabled' /config/config.yaml && exec /usr/local/bin/docker-entrypoint.sh node dist/src/index.js")
 
-# Without the locked configuration the container stops instead of offering a setup page
+# The image alone offers a setup page. The documented start command refuses to start without a locked configuration:
+# its grep exits 2 on the missing file, before the program runs and writes to stdout
 docker create --name "$name-refused" "${limits[@]}" "${start[@]}" > /dev/null
 docker start "$name-refused" > /dev/null
-status=$(timeout 30 docker wait "$name-refused") || fail "kept running without a configuration"
-[[ $status != 0 ]] || fail "exited successfully without a configuration"
-echo "refuses to start without a locked configuration: ok"
+status=$(timeout 30 docker wait "$name-refused") || fail "documented start command kept running without a locked configuration"
+output=$(docker logs "$name-refused" 2> /dev/null)
+[[ $status == 2 && -z $output ]] ||
+    fail "documented start command did not refuse to start without a locked configuration (status $status): $output"
+echo "documented start command refuses to start without a locked configuration: ok"
 
 docker network create "$name" > /dev/null
 

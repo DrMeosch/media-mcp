@@ -125,6 +125,6 @@ body:
       label: Before submitting
       options:
         - label: >-
-            I checked the tool list in the README, including each tool's
+            I checked the tool list in docs/tools.md, including each tool's
             parameters, and none of them answers this.
           required: true
