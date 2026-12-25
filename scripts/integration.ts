@@ -183,7 +183,7 @@ const missing = TOOL_NAMES.filter(
     name => !CASES.some(c => c.tool === name) && !DYNAMIC_TOOLS.includes(name)
 );
 if (missing.length > 0) {
-    // Counting tools is not calling them: the check RELEASING.md added after
+    // Counting tools is not calling them: a check added after
     // 0.3.0, made mechanical.
     console.error(`No case covers: ${missing.join(', ')}`);
     process.exitCode = 1;

@@ -1590,7 +1590,7 @@ export function configPage(opts: {
                 ? html`<p class="note">
                       For clients that can only be given a URL and no headers. The token then travels in the
                       address, where a proxy's access log will keep it.
-                      <a href="https://github.com/bardesss/arr-mcp/blob/main/docs/configuration.md#allow_token_in_url" target="_blank" rel="noreferrer">What this costs</a>.
+                      <a href="https://github.com/DrMeosch/media-mcp/blob/main/docs/configuration.md#allow_token_in_url" target="_blank" rel="noreferrer">What this costs</a>.
                   </p>`
                 : html`<p class="note">
                       Unavailable while OAuth is configured: an access token in the address would reach every

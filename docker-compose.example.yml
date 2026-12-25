@@ -1,6 +1,7 @@
 services:
   arr-mcp:
-    image: ghcr.io/bardesss/arr-mcp:latest
+    # There is no `latest` tag. Use the reference from the summary of the last publishing run (see README).
+    image: ghcr.io/drmeosch/media-mcp:<version>-<commit>@sha256:<digest>
     container_name: arr-mcp
     ports:
       # Loopback on purpose. The first person to load the setup page owns the

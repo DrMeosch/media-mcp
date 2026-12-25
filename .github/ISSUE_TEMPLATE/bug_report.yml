@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in arr-mcp behaves incorrectly
+description: Something in media-mcp behaves incorrectly
 title: '[BUG] '
 labels: ['bug']
 body:
@@ -13,11 +13,11 @@ body:
         usually cannot be reproduced.
 
   - type: input
-    id: arr-mcp-version
+    id: media-mcp-version
     attributes:
-      label: arr-mcp version
+      label: media-mcp version
       description: The image tag you pulled, or `git rev-parse --short HEAD` if running from source.
-      placeholder: '0.2.0'
+      placeholder: '2.11.1-1a2b3c4'
     validations:
       required: true
 
@@ -26,10 +26,8 @@ body:
     attributes:
       label: How are you running it?
       options:
-        - Docker image (ghcr.io/bardesss/arr-mcp)
+        - Docker image (ghcr.io/drmeosch/media-mcp)
         - Docker Compose
-        - Unraid (Community Applications template)
-        - Proxmox LXC (proxmox/ scripts)
         - From source (node)
         - Other
     validations:
@@ -39,7 +37,7 @@ body:
     id: services
     attributes:
       label: Which services are involved?
-      description: Tick every service the failing request touches. Tick nothing if the problem is in arr-mcp itself.
+      description: Tick every service the failing request touches. Tick nothing if the problem is in media-mcp itself.
       options:
         - label: Radarr
         - label: Sonarr
@@ -81,7 +79,7 @@ body:
     id: mcp-client
     attributes:
       label: MCP client
-      description: Which client was calling arr-mcp, and its version, if the problem involves a tool call.
+      description: Which client was calling media-mcp, and its version, if the problem involves a tool call.
       placeholder: 'Claude Code 2.1.0'
 
   - type: textarea
@@ -104,10 +102,9 @@ body:
     attributes:
       label: Logs
       description: |
-        Relevant output from `docker logs arr-mcp`, the config UI's Logs page,
-        or `journalctl -u arr-mcp` on a Proxmox LXC.
+        Relevant output from `docker logs arr-mcp` or the config UI's Logs page.
 
-        **Redact before pasting.** arr-mcp logs are JSON and normally contain no
+        **Redact before pasting.** The logs are JSON and normally contain no
         secrets. MCP tokens are shown once on the config page and stored hashed.
         Still check for:
 

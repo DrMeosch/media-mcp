@@ -1,68 +1,41 @@
 version: 2
 
+# The program's code and packages follow the original: a new version of arr-mcp brings them.
 updates:
-  - package-ecosystem: "npm"
-    directory: "/"
+  # Security updates only: a limit of 0 switches off the scheduled version updates.
+  - package-ecosystem: npm
+    directory: /
     schedule:
-      interval: "monthly"
-      time: "04:00"
-      timezone: "Europe/Amsterdam"
-    open-pull-requests-limit: 3
-    labels:
-      - "dependencies"
+      interval: weekly
+    open-pull-requests-limit: 0
     commit-message:
-      prefix: "fix(deps)"
-      prefix-development: "chore(deps)"
+      prefix: fix(deps)
+      prefix-development: chore(deps)
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(deps)
     groups:
-      # One PR for all non-major updates. A solo maintainer reviewing eight
-      # separate patch bumps is eight chances to rubber-stamp one.
-      non-major:
+      actions:
         patterns:
           - "*"
-        update-types:
-          - "minor"
-          - "patch"
-    ignore:
-      # typescript-eslint declares a peer range TypeScript has to stay inside,
-      # so any bump here is a human decision.
-      - dependency-name: "typescript"
-      # Node majors touch the Dockerfile, CI and engines together.
-      - dependency-name: "@types/node"
-        update-types:
-          - "version-update:semver-major"
 
-  - package-ecosystem: "github-actions"
-    directory: "/"
+  # New builds of the pinned base image carry the operating system's fixes.
+  - package-ecosystem: docker
+    directory: /
     schedule:
-      interval: "monthly"
-      time: "04:00"
-      timezone: "Europe/Amsterdam"
-    open-pull-requests-limit: 3
-    labels:
-      - "dependencies"
+      interval: monthly
+    cooldown:
+      default-days: 7
     commit-message:
-      prefix: "chore(deps)"
-    groups:
-      non-major:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
-    directory: "/"
-    schedule:
-      interval: "monthly"
-      time: "04:00"
-      timezone: "Europe/Amsterdam"
-    open-pull-requests-limit: 3
-    labels:
-      - "dependencies"
-    commit-message:
-      prefix: "fix(deps)"
+      prefix: fix(deps)
     ignore:
-      # See @types/node above: a Node major is a deliberate, hand-written change.
-      - dependency-name: "node"
+      # Node majors touch the Dockerfile, the workflow and `engines` together.
+      - dependency-name: node
         update-types:
-          - "version-update:semver-major"
+          - version-update:semver-major

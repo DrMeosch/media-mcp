@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Re-fetches the vendored OpenAPI documents. Run by `npm run specs:fetch` and
-# nightly by .github/workflows/openapi-drift.yml, which opens a PR when the
-# output changes, so an upstream breaking change arrives as a reviewable diff
-# rather than as a user's bug report (design spec §18).
+# Re-fetches the vendored OpenAPI documents. Run by `npm run specs:fetch`.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

@@ -196,14 +196,10 @@ server does without any change to its source.
 **What arr-mcp does.**
 
 - Nine runtime dependencies, each added deliberately.
-- Dependabot groups non-major updates into one monthly PR per ecosystem.
-  Security updates are exempt from both that schedule and the open-PR limit,
-  and land as soon as the advisory does.
-- Images are built with an SBOM and `provenance: mode=max`, and the pushed
-  digest is attested with `actions/attest-build-provenance`, so you can verify
-  that the image you pulled came from this repository's workflow.
-- The MCP Registry publisher binary is pinned and SHA256-verified rather than
-  curled from `releases/latest`.
+- Dependabot proposes security updates for the npm packages when an advisory
+  appears, and updates for the CI actions and the base image on a schedule.
+- The image is published only from `main`, after the tests passed on the exact
+  build, under a tag that is never reused. Deployments pin its digest.
 - `npm ci` from a committed lockfile, everywhere, including inside the image
   build.
 - `test/dockerGlibc.test.ts` compares the glibc symbols the shipped
@@ -211,207 +207,8 @@ server does without any change to its source.
   Dockerfile names, so a prebuild that outgrows the base image fails CI.
 
 **What it does not solve.** There is no dependency pinning by hash beyond the
-lockfile, and no reproducible-build guarantee. Provenance tells you where the
-image was built, not that its inputs were uncompromised.
-
-## MCP05 Command Injection and Execution
-
-**The risk.** A tool call that reaches a shell or runs a command, as in the 687
-unrestricted-shell instances above.
-
-**What arr-mcp does.** There is no shell tool, no `exec`, and no
-`child_process` import anywhere in `src/`.
-
-Outbound requests all go through one HTTP client against a base URL the operator
-configured. Paths are **prefixed, not resolved** (`src/core/http.ts`), so an
-adapter path cannot escape a service's URL base. Configured URLs must be
-`http://` or `https://`, validated at startup. No tool accepts a URL or a
-hostname as an argument, so no model-controlled string decides a network
-destination.
-
-The one path-shaped argument is `add_media`'s `root_folder`, and it is a
-**selection, not a value**: the string is matched against the root folders that
-service already has configured, and anything matching none of them is refused
-with the available list rather than passed through (`chooseOne` in
-`src/tools/chooseOne.ts`). The same is true of quality profiles.
-
-**What it does not solve.** Nothing structural outstanding here: the risk was
-designed out rather than mitigated.
-
-## MCP06 Intent Flow Subversion
-
-**The risk.** Instructions embedded in context steer the agent away from what
-the user actually asked for: MCP03 when the model obeys the injected text.
-
-**What arr-mcp does.** This is what the confirm handshake exists for
-(`src/core/confirm.ts`, and [Writes](writes.md) for the user-facing version).
-
-A write tool called without `confirm` performs nothing. It returns a preview
-plus a token, and only a second call carrying that token mutates anything.
-
-- The token is an **HMAC over the exact operation**: tool, service, tier,
-  operation, resolved target, and every effect-bearing argument. A token issued
-  for "delete movie 5" cannot be replayed as "delete movie 9".
-- It binds to the **resolved id, not the phrase the user typed**, so a token
-  cannot survive re-resolving a title to a different film.
-- **Single-use**, so "add movie" cannot be confirmed twice into a duplicate.
-- **Five-minute TTL**, so a token found in an old transcript is dead.
-- The signing key is fresh per process and never written down, so a restart
-  invalidates outstanding tokens.
-- Expiry is checked before the signature so an old token reports "expired"
-  rather than a misleading "mismatch"; the spent-token check happens after the
-  signature, so an unsigned guess cannot probe which tokens have been used.
-- Surrounding backticks, quotes and trailing punctuation are stripped before the
-  token is parsed, since the preview quotes it in backticks before a period.
-  Nothing about the check relaxes: none of
-  those characters can occur in a token, the HMAC still decides, and the stripped
-  form is what the single-use set records.
-- `dry_run` is a terminal preview that never issues a token and is never refused
-  by the permission tier, so it answers what a write would do without granting
-  anything.
-
-**What it does not solve.** The handshake does not stop a determined model, which holds the token and can simply call twice. What it
-guarantees is that the **first** call cannot mutate anything, so a mis-parsed
-instruction surfaces as a preview a human can see and an audit row that exists
-either way. The control is visibility before the fact, not impossibility.
-
-## MCP07 Insufficient Authentication and Authorization
-
-**The risk.** Servers that verify nothing.
-
-**What arr-mcp does.**
-
-- `/mcp` requires a bearer token. There is no unauthenticated mode and no
-  "trusted network" bypass: a home network contains guest phones and IoT
-  devices.
-- [`--stdio`](configuration.md#over-stdio) takes no token, because nothing
-  crosses a network: the client is whoever could start the process. It is
-  read-only for that reason, with no setting to change it, so writes always go
-  through `/mcp` and a token's tier.
-- The tokens are read from the runtime on **every request**, so revoking or
-  creating one takes effect immediately rather than at the next restart.
-- The config UI has its own scrypt-hashed password with a 12 character minimum
-  and a signed session cookie. The session lasts 30 days from the last page you
-  opened and renews itself as you use the UI, while background polling such as
-  the Logs auto-refresh does not count. It survives restarts and updates, because
-  the signing key is kept in `sessions.json` beside `config.yaml`, with owner-only
-  permissions. It is a bigger target than the MCP endpoint, because it displays
-  every service's API key and can change them, so sign out on a shared machine.
-  The cookie is marked `Secure` when the page was reached over https, directly
-  or through a proxy sending `X-Forwarded-Proto: https`, and not over plain
-  http, where a browser would refuse to store it. Once
-  [`auth.trusted_proxies`](configuration.md#trusted_proxies) is set, only the
-  listed proxies are believed about https. Cookies are scoped to the
-  hostname, not the port, so use one scheme per hostname, or a plain-http
-  sign-in after an https one can bounce back to the login page.
-- Changing the config UI password needs the current one. A session is enough to
-  reach that form, and a session is what an unlocked browser hands to whoever
-  walks up to it. The check shares the sign-in throttle below and its key, so it
-  cannot be used to guess the password faster than the front door allows.
-- `/ui/login` throttles itself after 5 free failed attempts, then delays each
-  further one with a growing backoff capped at 5 minutes. The counter is kept
-  per socket peer, which cannot be forged, so behind a reverse proxy everyone
-  shares the proxy's counter. List the proxy in
-  [`auth.trusted_proxies`](configuration.md#trusted_proxies) and the counter is
-  kept per client instead, read from the last `X-Forwarded-For` hop the proxy
-  added, or the last `for=` of `Forwarded` when it sends only that. A header
-  from any other peer is ignored.
-- A log line records two addresses where they differ: `ip` is the peer the
-  socket actually came from, and `forwardedFor` is the first hop of
-  `X-Forwarded-For` when a request carried one. That hop is whatever the client
-  wrote, so treat `forwardedFor` as a claim.
-- A refused `/mcp` request is logged at most once a minute per peer, with a
-  `suppressed` count of the ones dropped since, so a client that keeps trying
-  cannot push the rest of the log out of the ring the Logs page reads.
-- Sessions end when you end them: signing out revokes that session, and changing
-  the password revokes every session issued before it, whether it was changed in
-  the UI or by hand in `config.yaml`. A restart does not undo either. Deleting
-  `sessions.json` and restarting signs
-  everyone out. Anyone who can read that file could forge a session, the same
-  people who can already read `config.yaml` and every API key in it.
-- `allowed_hosts` is validated per request rather than frozen at startup.
-- When `auth.oauth` is configured, `/mcp` also accepts a short-lived OAuth 2.1
-  access token in place of an MCP token. The token's signature,
-  issuer, audience and expiry are verified against the issuer's JWKS, and its
-  scope becomes a ceiling on what `config.yaml` already permits, narrowing
-  it, never widening it, and enforced by the same gate that governs an
-  MCP token's tier. `/.well-known/oauth-protected-resource` serves the RFC 9728
-  metadata document, and the 401 challenge carries `resource_metadata=`
-  pointing at it, whether or not a token verifies. With no `oauth` block,
-  both are unchanged: the route 404s and the challenge names only the realm.
-- Verifying a token means one outbound request: fetching the issuer's JWKS
-  from `jwks_uri`, which the operator configures and this server never
-  derives or discovers on its own. No credential leaves the box making it.
-  When that fetch fails, `/mcp` answers `503`, not `401`: a fetch outage is
-  never reported as a bad credential. The one exception is a token whose unverified `exp` has
-  passed: it is refused either way, so it gets the `401` that points at the
-  real problem. The unverified claim only picks which refusal is sent.
-
-The management API at `/api/v1` is off by default and answers 404 until you
-create a key on the config page. Each key is named, 256 bits, stored as a SHA-256
-hash, and accepted only in the `X-Api-Key` header, never in a URL. A key is never
-valid on `/mcp`, and an MCP token is never valid there.
-
-A `read` key can use `GET` and `HEAD` and nothing else, so a leaked one exposes
-what the API shows, which never includes a secret. The check sits in front of
-every route, so an endpoint added later is closed to it by default.
-
-An `admin` key can write config: services, their permissions, IMDb,
-`allowTokenInUrl` and MCP tokens. Treat it like an admin credential. No key can
-change `allowed_hosts` (that could lock the owner out of the config page), the
-sign-in, OAuth or the management keys, so a leaked key cannot make more of
-itself. Through a connection test, or by saving a new URL for a service, an admin
-key can send the stored credential of any configured service to a host of its
-choosing. Both are logged with the target's origin, never its path, query or
-credentials, and with the key's name and fingerprint. MCP tokens it creates
-outlive the key, so if an admin key leaks, revoke it on the config page and also
-review the token list there.
-
-Request bodies are capped at 4 MB, refused with `413` before authentication
-runs. The cap is not configurable.
-
-**What it does not solve.** OAuth mode does not extend to the config UI, whose
-credential stays a scrypt-hashed password and a session cookie. There is no revocation beyond expiry: this
-server does not introspect tokens, so one revoked at the issuer but not yet
-expired is still accepted here until it runs out. TLS is the reverse proxy's
-job; arr-mcp speaks plain HTTP and says so.
-
-Note also that arr-mcp listens on every interface by design (`::`, which takes
-IPv4 too, or `0.0.0.0` where IPv6 is switched off), because it has to be
-reachable across the LAN. That drops the MCP SDK's default localhost Host and
-Origin validation, which is exactly why the `allowed_hosts` check exists as a
-replacement. If you forward that port from your router, an MCP token is the
-only thing between the internet and every credential in your stack. Do not do that.
-
-## MCP08 Lack of Audit and Telemetry
-
-**The risk.** Something happened, and nobody can reconstruct what.
-
-**What arr-mcp does.**
-
-- Every write attempt writes a row to `audit.db`, including previews, no-ops and
-  refusals. There is no path from arguments to a mutation that skips the trail.
-  The one thing left out is a dry run or no-op from a token whose tier could
-  never apply it: it changes nothing, and recording it would let a read token
-  grow the table as fast as it can call.
-- The row is written as `attempted` **before** the service is called, and
-  replaced when the call resolves. A row still reading `attempted` therefore
-  means arr-mcp died mid-write.
-- Outcomes are a closed set: `attempted`, `applied`, `dry_run`, `denied`,
-  `unconfirmed`, `failed`. A refusal is as much a recorded event as a write.
-- Each row names the credential that made the call: `oauth:<client id>` for an OAuth
-  token, or `bearer:<name>#<fingerprint>` for a named MCP token (the fingerprint is the
-  first 8 hex characters of its stored hash). Bare `bearer` appears only on rows
-  from before named tokens. With two clients holding two tokens, the trail can
-  say which one deleted something. A blank means the row predates the column.
-- The database lives in the mounted config volume, so it survives
-  `docker compose down`.
-- Logs go to stdout unconditionally and to a SQLite ring buffer behind the
-  config UI's log pages.
-
-**What it does not solve.** There is no external log shipping, no syslog target
-and no SIEM export. `audit.db` is ordinary SQLite, which is the integration
-point if you want one. Read-only calls are not audited, only logged.
+lockfile, no reproducible-build guarantee, and the image carries no signed
+provenance or SBOM. Its digest fixes what runs, not how it was built.
 
 ## MCP09 Shadow MCP Servers
 
@@ -419,12 +216,9 @@ point if you want one. Read-only calls are not audited, only logged.
 mostly an organisational problem rather than a property of a server.
 
 What is relevant here: arr-mcp is deliberately **one server for the whole stack**
-rather than one per service, so there is less to lose track of. The
-published image carries the `io.modelcontextprotocol.server.name` label, and the
-MCP Registry refuses to publish unless that label matches the server name it is
-claiming, so a lookalike image cannot claim this identity. `/healthz` reports the
-name and version without authentication, so you can identify what is actually
-running on a port.
+rather than one per service, so there is less to lose track of. `/healthz`
+reports the server's name (`arr-mcp`, kept from the original) and version
+without authentication, so you can identify what is actually running on a port.
 
 ## MCP10 Context Injection and Over-Sharing
 

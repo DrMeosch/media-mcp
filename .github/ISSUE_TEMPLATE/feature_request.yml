@@ -17,16 +17,16 @@ body:
         as a question can be answered that way. One framed as a tool name
         usually cannot.
 
-        Requests you never intend to write the code for are welcome. So are
-        ones you do; see
-        [CONTRIBUTING.md](https://github.com/bardesss/arr-mcp/blob/main/CONTRIBUTING.md).
+        This repository is a copy of
+        [arr-mcp](https://github.com/bardesss/arr-mcp) and takes over its new
+        versions, so it adds few features of its own.
 
   - type: textarea
     id: question
     attributes:
       label: What did you ask, and what came back?
       description: >-
-        The actual question you put to your MCP client, and what arr-mcp
+        The actual question you put to your MCP client, and what the server
         answered: a refusal, an empty list, the wrong thing, or nothing at all.
       placeholder: >-
         "Which of my films are on a drive that is nearly full?": get_library
@@ -80,21 +80,10 @@ body:
   - type: input
     id: unsupported-service
     attributes:
-      label: A service arr-mcp does not support at all?
+      label: A service media-mcp does not support at all?
       description: >-
-        Name it and its version. Adapters are the most self-contained thing in
-        the codebase and the highest-value contribution, but a service the
-        maintainer does not run cannot be tested in review, so one you are
-        willing to test yourself against a live instance goes much further than
-        one nobody can exercise.
-
-        Not every service qualifies, and the bar is written down rather than
-        decided per request:
-        [which services qualify](https://github.com/bardesss/arr-mcp/blob/main/CONTRIBUTING.md#which-services-qualify),
-        with
-        [the ones that would be accepted today](https://github.com/bardesss/arr-mcp/blob/main/CONTRIBUTING.md#what-would-be-accepted-today)
-        named in advance. Asking here first is the cheap way to find out: a
-        service that misses on age alone gets a date back, not a no.
+        Name it and its version. Support for further services comes with new
+        versions of the original.
       placeholder: 'Service name and version'
 
   - type: dropdown
@@ -114,11 +103,11 @@ body:
       required: true
 
   - type: input
-    id: arr-mcp-version
+    id: media-mcp-version
     attributes:
-      label: arr-mcp version
+      label: media-mcp version
       description: The image tag you are on, or `git rev-parse --short HEAD` if running from source.
-      placeholder: '1.4.1'
+      placeholder: '2.11.1-1a2b3c4'
     validations:
       required: true
 

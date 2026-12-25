@@ -1,0 +1,32 @@
+# A locked configuration, as a deployment hands it to the image: every secret but the token digest comes from a
+# variable, and `password_hash: disabled` means that nobody can claim the instance or sign in to its web page.
+services:
+  radarr:
+    url: http://radarr:7878
+    api_key: ${RADARR_API_KEY}
+    permissions:
+      safe_write: true
+      destructive: false
+  sonarr:
+    url: http://sonarr:8989
+    api_key: ${SONARR_API_KEY}
+  lidarr:
+    url: http://lidarr:8686
+    api_key: ${LIDARR_API_KEY}
+  prowlarr:
+    url: http://prowlarr:9696
+    api_key: ${PROWLARR_API_KEY}
+  plex:
+    url: http://plex.invalid:32400
+    api_key: ${PLEX_TOKEN}
+  shelfmark:
+    url: http://shelfmark:8084
+tools:
+  hide_unusable: true
+auth:
+  password_hash: disabled
+  tokens:
+    - name: current
+      tier: write
+      # sha256 of the made-up token in image-test.sh
+      hash: sha256:@TOKEN_SHA256@

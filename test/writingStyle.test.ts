@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
  * see "Writing" in CONTRIBUTING.md. This covers everything a person or a
  * client reads (tool output, descriptions, the config UI, the docs), and the
  * comments in the source, the tests, the scripts and the config files with it.
- * Left out: CHANGELOG.md, which is release-please's, and test/fixtures, which
+ * Left out: CHANGELOG.md, which is the original's, and test/fixtures, which
  * holds what the services really answered.
  */
 const root = join(import.meta.dirname, '..');
@@ -26,10 +26,8 @@ const files = [
     ...readdirSync(join(root, 'docs'))
         .filter(name => name.endsWith('.md'))
         .map(name => join(root, 'docs', name)),
-    ...['README.md', 'CONTRIBUTING.md', 'RELEASING.md', 'SECURITY.md'].map(name => join(root, name)),
+    ...['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'THIRD-PARTY.md'].map(name => join(root, name)),
     ...walk(join(root, '.github')),
-    ...walk(join(root, 'proxmox')),
-    join(root, 'unraid', 'arr-mcp.xml'),
     ...[
         '.gitignore',
         'Dockerfile',

@@ -59,7 +59,10 @@ a { color: var(--accent); }
   display: flex; align-items: center; gap: .6rem; color: var(--text); text-decoration: none;
   font-weight: 700; font-size: 1rem;
 }
-.brand small { font: 500 .72rem var(--mono); color: var(--dim); }
+.brand small { font: 500 .72rem var(--mono); color: var(--dim); white-space: nowrap; }
+/* In the sidebar the version sits under the name: side by side, a version with a commit in it broke both. */
+.side .brand { display: grid; grid-template-columns: auto auto; column-gap: .6rem; }
+.side .brand small { grid-column: 2; }
 
 /* --- the shell -----------------------------------------------------------
    A sidebar beside the page, the way the *arr apps lay themselves out, so the
@@ -118,7 +121,7 @@ main.bare { margin: 0 auto; }
 footer {
   max-width: 1100px; margin: 0 auto; padding: 1rem 1.25rem 2.5rem;
   color: var(--dim); font-size: .85rem;
-  display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; align-items: baseline;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.1rem; align-items: baseline;
 }
 
 /* In-page tabs: the log streams. */
@@ -418,6 +421,7 @@ dl.kv dt { color: var(--dim); } dl.kv dd { margin: 0; }
     position: static; align-self: auto; height: auto; overflow: visible;
   }
   .side-top { padding: 0 0 0 .25rem; }
+  .side .brand { display: flex; }
   .burger { display: inline-flex; }
   .side-nav, .side-foot { display: none; }
   .side:has(.menu-toggle:checked) .side-nav { display: flex; padding: .5rem 0 .25rem; }

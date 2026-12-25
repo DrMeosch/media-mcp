@@ -24,7 +24,7 @@ type Nav = 'dashboard' | 'services' | 'access' | 'logs' | 'audit' | 'settings';
 /** Where this came from, and where a missing tool or a bug goes. On every
  *  page, including the sign-in one: the person who cannot get in is exactly
  *  the person who needs the issue tracker. */
-const REPO = 'https://github.com/bardesss/arr-mcp';
+const REPO = 'https://github.com/DrMeosch/media-mcp';
 
 const NAV: { key: Nav; href: string; label: string }[] = [
     { key: 'dashboard', href: '/ui', label: 'Dashboard' },
@@ -70,7 +70,7 @@ export function layout(opts: {
             ? raw('')
             : html`<div class="msg ${opts.message.kind}">${opts.message.text}</div>`;
 
-    const brand = html`<a class="brand" href="/ui">${raw(LOGO)}<span>arr-mcp</span><small>${opts.version}</small></a>`;
+    const brand = html`<a class="brand" href="/ui">${raw(LOGO)}<span>media-mcp</span><small>${opts.version}</small></a>`;
 
     /**
      * The sidebar, or on a phone a bar with a menu button. The button is a
@@ -116,7 +116,7 @@ export function layout(opts: {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">${refresh}
-<title>${esc(opts.title)} · arr-mcp</title>
+<title>${esc(opts.title)} · media-mcp</title>
 <!-- Version-stamped because the assets are served with an hour of cache: without
      it, an upgrade leaves a browser holding the previous app.js against the new
      page for up to an hour, which is how a button that opens a dialog becomes a
@@ -150,7 +150,7 @@ ${shell(message.value + opts.body.value)}
 export function setupPage(opts: { version: string; error?: string | undefined; theme?: Theme | undefined }): string {
     const body = html`<div class="login">
         <div class="panel">
-            <h2>Set up arr-mcp</h2>
+            <h2>Set up media-mcp</h2>
             <p class="note">
                 Nobody has claimed this instance yet. Choose a username and password. Until you
                 do, anyone who reaches this page can claim it instead.

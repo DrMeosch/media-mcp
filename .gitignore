@@ -8,6 +8,8 @@ coverage/
 # matches `src/config/` and silently drops source files from commits.
 /config/
 /tmp-config/
+# Written by `npm run screenshots`; this repository does not ship them.
+/screenshots/
 .env
 
 # Internal design specs and implementation plans. Kept in a separate working

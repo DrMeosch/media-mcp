@@ -11,7 +11,8 @@ const ROOT = join(import.meta.dirname, '..');
 // This compares what the shipped binaries demand against the base image the
 // Dockerfile names, so the next prebuild to outgrow it fails here instead.
 
-// The platforms release.yml publishes; the linuxmusl-* prebuilds that also ship
+// The image published here is amd64; arm64 stays checked because the original
+// publishes it and its base image bumps arrive here. The linuxmusl-* prebuilds that also ship
 // in the tarball are irrelevant to a Debian base image.
 const PLATFORMS = ['linux-x64', 'linux-arm64'];
 
@@ -109,10 +110,10 @@ describe('the Docker build', () => {
 
     it('keeps the build context to what the Dockerfile copies', () => {
         const ignored = readFileSync(join(ROOT, '.dockerignore'), 'utf8').split('\n').map(l => l.trim()).filter(Boolean);
-        for (const p of ['specs', 'screenshots', 'scripts', 'proxmox', 'unraid', 'assets', 'docs', '*.md']) expect(ignored).toContain(p);
+        for (const p of ['specs', 'scripts', 'assets', 'docs', '*.md']) expect(ignored).toContain(p);
         // every context path a COPY without --from names must survive the ignore list
         const copied = [...DOCKERFILE.matchAll(/^COPY (?!--from)(.+) \S+$/gm)].flatMap(m => m[1]!.split(/\s+/));
-        expect(copied).toEqual(['package.json', 'package-lock.json', 'tsconfig.json', 'tsconfig.build.json', 'src', 'docker-entrypoint.sh']);
-        for (const c of copied) expect(ignored.some(i => i === c || (i === '*.md' && c.endsWith('.md')))).toBe(false);
+        expect(copied).toEqual(['package.json', 'package-lock.json', 'tsconfig.json', 'tsconfig.build.json', 'src', 'docker-entrypoint.sh', 'LICENSE', 'THIRD-PARTY.md']);
+        for (const c of copied) expect(ignored.some(i => i === c || (i === '*.md' && c.endsWith('.md') && !ignored.includes(`!${c}`)))).toBe(false);
     });
 });

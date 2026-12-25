@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { ServiceIdSchema, type ServiceId } from '../src/config/schema.js';
-import { TOOL_NAMES } from '../src/tools/register.js';
 
 const DISPLAY: Record<ServiceId, string> = {
   radarr: 'Radarr',
@@ -35,8 +34,6 @@ const NAMES = Object.values(DISPLAY);
 const read = (p: string): string => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 const pkg = JSON.parse(read('package.json')) as { description: string; overrides?: Record<string, string> };
-const unraidOverview = /<Overview>([\s\S]*?)<\/Overview>/.exec(read('unraid/arr-mcp.xml'))?.[1] ?? '';
-const proxmox = JSON.parse(read('proxmox/json/arr-mcp.json')) as { description: string };
 // Found by its shape, not by index, so a reordered README header still finds it.
 const readmeServices = read('README.md').split('\n').find(line => line.startsWith('**Radarr · ')) ?? '';
 
@@ -58,16 +55,9 @@ describe('service lists', () => {
 
   it.each([
     ['package.json description', pkg.description],
-    ['unraid Overview', unraidOverview],
-    ['proxmox json description', proxmox.description],
     ['README service line', readmeServices],
   ])('%s names every service', (_where, text) => {
     for (const name of NAMES) expect(text).toMatch(new RegExp(`\\b${name}\\b`));
-  });
-
-  it('server.json gives the current tool count', () => {
-    const { description } = JSON.parse(read('server.json')) as { description: string };
-    expect(description).toContain(`${TOOL_NAMES.length} tools`);
   });
 
   it('docs/configuration.md names every environment variable the server reads', () => {
@@ -90,10 +80,6 @@ describe('service lists', () => {
     expect(t).not.toMatch(/bearer/i);
     expect(t).not.toMatch(/talks to \w+ services/);
     const body = template('bug_report.yml');
-    const deployment = body.find((b) => b.id === 'deployment');
-    const options = (deployment?.attributes?.options ?? []) as string[];
-    expect(options.some((o) => /Unraid/.test(o))).toBe(true);
-    expect(options.some((o) => /Proxmox/.test(o))).toBe(true);
     const redaction = body.find((b) => b.id === 'redaction');
     const label = ((redaction?.attributes?.options ?? []) as Option[])[0]?.label ?? '';
     expect(label).toMatch(/MCP token/);

@@ -1,5 +1,10 @@
 # Contributing
 
+This repository is an independent copy of [arr-mcp](https://github.com/bardesss/arr-mcp). It takes over the original's
+new versions, so keep changes of its own few and small: every line that differs can conflict with the next version.
+Features and new services are best built in the original. Issues and pull requests about this copy go
+[here](https://github.com/DrMeosch/media-mcp/issues).
+
 ## You do not need a media stack
 
 Every test runs against injected `fetch` mocks and recorded fixtures. CI never
@@ -15,33 +20,24 @@ Maintainers with a real stack refresh the recorded fixtures with
 *exercises* a live stack, calling every tool and reporting pass or fail per
 tool, without recording anything.
 
-## Testing, no code needed
+## Taking over a new version of the original
 
-If you run one of these, the most useful thing you can do is point arr-mcp at
-it and tell me what happened. Please only test a service you actually run:
-a report from a real instance is worth more than one from a stack set up for
-the test.
+A weekly check keeps an issue open while the original has a newer release.
 
-- **qBittorrent.** Only login and health have been confirmed on a real server
-  ([#195](../../issues/195)). Everything else is untested. The full list of
-  paths that have never run live is in [docs/writes.md](docs/writes.md#not-yet-run-against-a-live-service).
-- **Plex.** Other versions and library layouts, especially managed user tokens.
-- **Whisparr V2.** History, wanted, manual import and a few others are missing
-  because they need captures from a live instance.
-- **Cleanuparr with Transmission or Deluge.** Only tested with qBittorrent so
-  far.
-- **Proxmox installer.** One person has reported a working install, and arm64
-  is untested.
+```bash
+git remote add original https://github.com/bardesss/arr-mcp.git   # once
+git fetch --no-tags original tag v<version>
+git merge v<version>
+```
 
-Open an issue either way. "It worked on version X" is a useful report, and so
-is feedback that isn't a bug. Quote the version from `/healthz`. If you want to
-test a branch, ask for a preview image (see
-[Adding a service adapter](#adding-a-service-adapter)).
-
-Adapters I would accept but will not build myself, because I don't run them:
-Sportarr ([#431](../../issues/431)) and Listenarr ([#432](../../issues/432)).
-Listenarr also needs an argument for a stability waiver, since every release so
-far is beta or canary.
+- Merge the pull request with a **merge commit**. A squash or rebase cuts the link to the original's history, and every
+  later version would conflict everywhere.
+- Do not push the original's tags.
+- Never write its issues or pull requests as links or as `owner/repo#number` in a commit, issue or pull request, and do
+  not copy its release notes: GitHub shows such a mention on the original's pages.
+- Keep this copy's README, packaging and workflows; delete files of theirs that this copy left out if the merge brings
+  them back. Check new text in the web page for the old name in headers, titles and links.
+- List new npm packages in [THIRD-PARTY.md](THIRD-PARTY.md); a test fails otherwise.
 
 ## The three gates
 
@@ -52,6 +48,13 @@ opening a PR:
 npm run lint       # eslint
 npm run typecheck  # tsc --noEmit
 npm test           # vitest
+```
+
+It also builds the image and tests it, which you can do too:
+
+```bash
+docker build --build-arg ARR_MCP_VERSION=local -t media-mcp:local .
+test/image/image-test.sh media-mcp:local local
 ```
 
 ## If you are working with a coding agent
@@ -72,7 +75,7 @@ that *looks* finished:
   result.
 - **Say what a *human* exercised.** An agent cannot run your Lidarr. An adapter
   that has never touched a live service is still worth opening; one described as
-  tested when nobody tested it is not, because the maintainer cannot check that
+  tested when nobody tested it is not, because a reviewer cannot check that
   claim for a service they do not run.
 - **A typecheck failure against `src/services/generated/` is the codegen doing
   its job.** Fix the mapper; do not widen it with a cast.
@@ -87,7 +90,7 @@ UI, the docs, commit messages and pull requests. Two rules:
   punctuation that says how the two parts relate: a period, comma, colon,
   semicolon or parentheses. `test/writingStyle.test.ts` fails on an em or en
   dash anywhere in `src/`, `test/`, `scripts/`, the docs or the config files.
-  `CHANGELOG.md` is exempt because release-please writes it, and
+  `CHANGELOG.md` is exempt because it is the original's record, and
   `test/fixtures/` because it holds what the services really answered.
 - **No other AI writing patterns.** Look for a contrast that only adds weight
   ("not just X, but Y"), a one-line closer that repeats the paragraph, an
@@ -101,47 +104,16 @@ The test checks only the dashes; reviewers check the rest.
 
 ## Dependencies
 
-Dependabot runs monthly, plus immediate PRs for security advisories. Three
-ecosystems are watched (`npm`, `github-actions` and the Docker base image)
-and the last two are pinned by digest, which Dependabot rewrites in place
-rather than unpinning. Non-major bumps land as a single PR per ecosystem; a
-**major** bump of any dependency other than TypeScript or Node arrives as its
-own PR, up to three open at a time per ecosystem. Two things Dependabot
-deliberately will not do on its own:
-
-- **TypeScript** is pinned with `~` because `typescript-eslint` declares a peer
-  range it has to stay inside, and `.github/dependabot.yml` ignores that
-  package outright, patches included. Bumping it is a human decision.
-- **Node majors** touch the Dockerfile, the CI workflow and `engines` together,
-  so they are ignored in both the `npm` and `docker` ecosystems. Bumping Node
-  is a deliberate, hand-written change.
+The npm packages come with the original's versions; Dependabot adds only security updates for them. It proposes updates
+of the CI actions weekly and of the pinned base image monthly. Node majors are a change of the original: they touch the
+Dockerfile, the workflow and `engines` together. TypeScript is pinned with `~` because `typescript-eslint` declares a
+peer range it has to stay inside.
 
 ## Commit messages
 
-[Conventional Commits](https://www.conventionalcommits.org/): release-please
-reads them to decide the next version and to write `CHANGELOG.md`.
-
-| Prefix | Effect on version |
-| --- | --- |
-| `fix:` | patch |
-| `feat:` | minor |
-| `feat!:` or a `BREAKING CHANGE:` footer | **major** |
-| `chore:`, `docs:`, `ci:`, `test:`, `refactor:` | none |
-
-Pull requests are squash merged, so one subject line reaches `main`: the
-commit's on a one-commit PR, and the PR title on anything longer. Make both
-follow this format. If only no-bump types land, no release PR opens and nothing
-ships, so a change a user or model can see is `fix:` or `feat:` even when the
-code change looks like a refactor.
-
-**What counts as breaking:**
-
-- A tool renamed or removed
-- A parameter renamed or removed
-- A field removed from a response
-
-Adding a tool, an optional parameter or a response field is a **minor**: nothing
-that reads the old shape stops working.
+[Conventional Commits](https://www.conventionalcommits.org/), as in the original. Pull requests are merged with a merge
+commit. A change to the port, paths, start command, settings, limits or tool names breaks deployments: say so in the
+pull request.
 
 ## The tool surface is the public API
 
@@ -189,232 +161,9 @@ why `get_stack_health` reports per-instance permissions.
 The highest-value contribution, and deliberately self-contained. Ten steps,
 each with a worked example already in the tree.
 
-### Which services qualify
-
-An adapter is not a patch that lands and is finished. It is a standing
-commitment to track someone else's release schedule, for a service the
-maintainer very likely does not run and therefore cannot exercise in review,
-only read. When it breaks, it breaks here, and the bug report arrives here.
-
-That cost is worth paying for a service people actually run, that makes
-arr-mcp better at its one job, and not for one that will not exist in a year.
-The two are hard to tell apart at the moment of the pull request, so the bar is
-written down in advance. Four things it is trying to establish, and the checks
-that stand in for them:
-
-**Survival: will this still be here?**
-
-- The service's first public release is **at least a year old**, and it has
-  **commits within the last sixty days**. Both halves, because neither implies
-  the other: most self-hosted projects that die do so in their first months,
-  and a project can clear that and then be abandoned with its version number
-  intact. A year is also roughly the horizon the adapter has to keep working
-  over.
-
-**Stability: will the adapter still work?**
-
-- **1.0 or later**, or a documented, versioned API with a stated compatibility
-  policy. A pre-1.0 API is free to move, and an adapter pinned to one breaks on
-  the service's schedule rather than ours.
-- **Published API documentation.** OpenAPI is preferred and earns code
-  generation for free, but several adapters here are hand-written against a
-  plain written reference, and that is enough.
-
-**Demand: does anyone want it?**
-
-- **Packaged where people deploy**: Unraid Community Applications, TrueNAS
-  apps, linuxserver.io, or an official image with meaningful pull counts. Stars
-  can be manufactured; a place in a distribution channel is harder to.
-- **Someone other than the service's own author has asked for it.** The author
-  is the last person able to tell whether anyone *else* wants the integration.
-
-**Fit: does it belong in this server?**
-
-- **It sits on the chain `diagnose_media` walks**: requested, managed, monitored,
-  downloaded, indexed, imported, scanned. arr-mcp exists because the interesting
-  questions live between services. A service that cannot make `diagnose_media` smarter
-  is a second product, not a seventeenth adapter.
-- **It adds no new tool**, or the pull request argues explicitly for the one it
-  adds. The tool ceiling above is already reached, so that argument has
-  to justify raising it, and a new service does not get to raise it quietly.
-- **It introduces no new risk class.** Code execution, credential brokering, or
-  outbound requests to hosts the operator never configured are changes to the
-  security model. Those get decided on their own terms, never as a side effect
-  of adding an adapter.
-
-This is a floor for what will be considered, not a ceiling on what can be
-accepted. Any of it can be waived (on the pull request, in writing, with the
-reason) and a rewrite shipping from a fresh repository is exactly what that is
-for. An adapter that misses on age alone is worth an issue rather than a
-weekend: the answer to that one is a date, not a no.
-
-### What would be accepted today
-
-The concrete answer, current as of 2026-11-02, grouped by slot on the chain: a
-second service in a slot that already exists is a small, shaped change, and a
-service in no slot at all is a different product.
-
-**Managed: what decides something should exist**
-
-- **Lidarr: the rest of it.** The adapter has shipped, with twenty-eight
-  capabilities; [docs/tools.md](docs/tools.md) says what each tool does with
-  it. Most of them are the shared `arr*` helpers with `kind: 'artist'` or
-  `resource: 'artist'`. All 22 capture endpoints were exercised against a live
-  Lidarr 3.1.6.5079 and the fixtures are committed, but two have no rows: tag
-  and indexer are empty on a fresh instance. Tags are read anyway, with the
-  shared `readTags` and the spec's `id` and `label`. The indexer row shape
-  still needs a capture against a library with real activity before a read
-  adapter can claim it.
-
-  **The design constraint.** Music sits in the merged index as its own `kind`,
-  `artist`, and joins because its identity is a MusicBrainz MBID: a GUID, where
-  films and series key on integer TMDB, TVDB and IMDb ids. Jellyfin and Emby
-  publish the same GUID on an album artist and Plex on an artist in a music
-  section, so the join works, and it is namespaced by kind, so an MBID can never
-  collide with the integer spaces. `get_media_details` answers for an artist by
-  Lidarr id, and refuses one asked for by title, naming `get_media_details` with
-  `detail: "full"` for the albums and `get_library`'s `kind: "artist"` for the
-  artist list, rather than reporting it as absent. `diagnose_media` walks an artist,
-  by name or by Lidarr id. `fix_metadata` repairs an artist's music by
-  rewriting the tags in its files from Lidarr, by `id: "lidarr:<artistId>"`;
-  an artist asked for by name is not retagged. The music read is its own source
-  in a library build, so a failed or absent one reports `unknown` presence
-  rather than claiming every artist is `arr_only`. It runs only when a Lidarr is
-  configured: with no artist row to join to, it would add the whole music
-  collection as `jellyfin_only`.
-
-  **What its API does not say out loud.** Three media levels, so `resource:
-  'movie' | 'series'` in the shared `arr*.ts` helpers does not apply. Two
-  profiles gate what gets monitored: quality and metadata. `RootFolderResource`
-  carries no `unmappedFolders`, and it does carry default profile and monitor
-  fields the shared `RootFolder` type has no room for. History ordinals move
-  too: `downloadIgnored` is 10, where Sonarr has it at 7. An *artist* carries an
-  added date, so `sort: "added"` works for music; an *album* has no added date
-  and no per-album quality, which is why the library rows on artists and albums
-  live under `get_media_details`.
-
-**Imported and played: the library a person opens**
-
-- **Plex: more testers.** The adapter has shipped. Its nine read endpoints
-  were captured from a volunteer's live 1.43.3.10896 and are contracted in
-  `test/contract.test.ts`; `trigger_scan` and `fix_metadata` have run on live
-  servers. The maintainer does not run Plex, so coverage is two servers' worth.
-  Testers on a different version or library shape are welcome, particularly
-  for the managed-user-token case `docs/tools.md` flags as unconfirmed.
-
-  **The design still governs.** Plex's usual auth brokers through plex.tv:
-  credential brokering *and* an outbound request to a host the operator never
-  configured, which is the risk class above. This adapter takes an
-  operator-supplied `X-Plex-Token` and talks only to the configured local
-  server, never plex.tv. That constraint holds for any future change here.
-
-**Beside the chain: the live TV the same media servers play**
-
-- **Dispatcharr: writes.** The adapter has shipped, read-only, by maintainer
-  waiver on 2026-11-03. It missed three checks above: it is pre-1.0, only the
-  maintainer asked for it, and live TV never passes through the chain `diagnose_media`
-  walks. The waiver rests on one thing: Dispatcharr is where the Plex and
-  Jellyfin servers arr-mcp already watches get their live TV, so a failing
-  playlist or guide is a fault in the stack `get_stack_health` is asked about. That
-  precedent does not extend to analytics or other services that merely sit
-  near a media server; Tautulli, next, has a waiver of its own. Building
-  playlists, that is channel profiles, needs its own case: it spends at least
-  one new tool against the ceiling, and its writes change what every client of
-  that playlist sees.
-
-**Beside the chain: what playback says about the next download**
-
-- **Tracearr: the plays themselves.** The adapter has shipped, read-only, by
-  maintainer waiver on 2026-12-19, with its health in `get_stack_health`,
-  what transcoded in `get_playback`, and whether anyone played a title in
-  `get_library` and the `delete_media` preview. It
-  missed two checks above: only the maintainer asked for it, and play tracking
-  never passes through the chain `diagnose_media` walks. The waiver rests on the
-  same reason as Tautulli's, next: what transcodes, and what nobody watches,
-  is a reason to change what Radarr and Sonarr keep and download. Jellyfin keeps
-  no record of a past transcode either. It reads its history for
-  that and nothing else: account rules, stream limits and per-person statistics
-  stay out, and another person's plays need `allow_other_users`.
-
-- **Tautulli: help wanted, read-only.** Accepted by maintainer waiver on
-  2026-12-19, and not built yet. It misses one check above: watch analytics never
-  pass through the chain `diagnose_media` walks. The waiver rests on
-  [#780](https://github.com/bardesss/arr-mcp/issues/780): which files transcode,
-  and why, is a reason to change what Radarr and Sonarr download next, and
-  Plex's own history rows do not say whether a play was transcoded.
-
-  **The scope is narrow.** Reads only, limited to what transcodes and why, and
-  preferably in an existing tool. General watch statistics stay out, and changing
-  a profile stays a separate step. Another person's plays need
-  `allow_other_users`, as they do in `get_playback`. The maintainer runs neither
-  Plex nor Tautulli, so a pull request needs fixtures from a live instance.
-
-**Beside the chain: the books the same stack downloads**
-
-- **Shelfmark: audiobooks.** The adapter has shipped by maintainer
-  waiver on 2026-11-05. It missed two checks above: only the maintainer asked for
-  it, and a book never passes through the chain `diagnose_media` walks, so `diagnose_media`
-  leaves its queue out. It also comes close to the risk-class check:
-  `SHELFMARK_API_KEY` is root-equivalent, and an install with authentication on
-  needs it to find or grab a book; with no authentication set up there is no key to
-  store, and the read-only key still gives `get_stack_health`. The waiver rests on one
-  thing: Shelfmark is a downloader run beside the rest of the stack, and finding,
-  grabbing, cancelling and retrying a book fit the existing `search_media`,
-  `get_releases`, `grab_release`, `remove_queue_item`, `retry_download` and
-  `get_history` with no new tool. Ebooks only so far.
-
-- **Grimmory.** The adapter and its writes are in, by maintainer waiver on
-  2026-11-07. The writes cover rescans, deletes, the Bookdrop, read status and
-  metadata. It missed three checks above: the project is eight months old
-  (first release 2026-03-20), only the maintainer asked for it, and a book never
-  passes through the chain `diagnose_media` walks, so `diagnose_media` refuses one.
-  Grimmory is the one book library with a management API to build on, and the
-  maintainer runs it, so every change gets tested against a live v3.5.0. The
-  rest of the waiver is Shelfmark's: the books
-  the stack downloads have to land somewhere, and without the library half
-  `get_stack_health` can see a download finish and never see where it went. The risk
-  class holds, since it stores a username and password as Transmission and
-  qBittorrent do, and talks only to the configured host. The waiver covers
-  Grimmory alone. A Chaptarr request still waits for its date.
-
-Named and **not** accepted, so nobody spends a weekend finding out:
-
-- **Readarr.** Archived upstream. Nothing to track.
-- **Chaptarr.** Public since June 2026, so it misses on age alone: a date, not
-  a no.
-- **Recyclarr.** A config sync tool rather than a service with state worth
-  asking about. There is no question `diagnose_media` would put to it.
-- **autobrr.** Sits beside the chain rather than on it; it filters releases
-  into a client this server already reads. It would spend new tools to answer
-  questions the queue mostly already answers.
-
-Anything not named here is undecided rather than refused. Ask in an issue and it
-gets held against the four checks above, which is cheaper for everyone than
-finding out afterwards.
-
-**You will have to test it yourself, properly.** The maintainer runs neither
-Lidarr, Plex, qBittorrent nor Cleanuparr; their fixtures came from contributors'
-and volunteers' live instances, and what is still unproven live is listed in
-[docs/writes.md](docs/writes.md#not-yet-run-against-a-live-service). Whichever
-service you take on, your testing is the only testing it gets before it ships.
-
-Concretely: run it against your own live instance, say in the pull request what
-you tested and against which version, and capture fixtures from the real service
-rather than writing them by hand. A test that passes against an invented shape
-proves nothing about the service it claims to support.
-
-If you are testing someone else's build rather than your own, ask for a preview
-image on the issue. The maintainer can publish any branch to
-`ghcr.io/bardesss/arr-mcp:preview-<name>` with the **Preview image** workflow, so
-you change one line of your compose file instead of installing a toolchain. A
-preview reports a version like `preview-plex-a1b2c3d` on `/healthz`, which is
-what a useful bug report quotes. It is not a release and never moves `latest`.
-
-And write down whatever surprised you. Every adapter here carries a note about
-something its API does that the documentation does not mention: SABnzbd
-reporting gigabytes as a string, Sonarr's rating arriving unlabelled, Jellyfin
-localising its task names. Those notes have prevented more bugs than the code
-around them.
+A new adapter is best proposed to the original, whose
+[contributing guide](https://github.com/bardesss/arr-mcp/blob/main/CONTRIBUTING.md) says which services qualify; it
+arrives here with its next version. The steps, for reading the code:
 
 1. **Add the service id** to `ServiceIdSchema` in `src/config/schema.ts`, its
    row in `SERVICES`, and its entry in `ConfigByService`. Reuse
@@ -513,7 +262,7 @@ have hand-written adapters anyway, so the adapter interface is defined by us and
 must stay hand-writable. Code generation is an implementation detail inside an
 adapter, never the shape of the contract.
 
-A spec-less service has nothing for the nightly drift job to fetch: its
+A spec-less service's
 contract is the fields declared in `test/contract.test.ts`, checked against
 committed fixtures. That catches us breaking our own adapter, not the service
 changing underneath it; only recapturing fixtures against a live instance does
@@ -597,9 +346,8 @@ fields included, and fails on one it has not placed.
 
 `specs/*.json` are upstream OpenAPI documents, refreshed by `npm run specs:fetch`
 and regenerated into `src/services/generated/` by `npm run codegen`. Both are
-committed, and they move together. A nightly workflow does both and opens a PR
-when either changes, so **review `specs/` in that diff**; the generated files
-are output, not meant to be read by hand.
+committed, and they move together. They arrive with the original's versions;
+the generated files are output, not meant to be read by hand.
 
 Radarr, Sonarr, Whisparr, Lidarr, Prowlarr, Jellyfin, Seerr, Profilarr and Grimmory are generated.
 Bazarr, SABnzbd, NZBGet, Transmission, qBittorrent, Deluge, Plex and Cleanuparr
@@ -607,7 +355,7 @@ publish no usable spec and are hand-written against recorded fixtures.
 Reclaimerr publishes OpenAPI at `/api/v1/openapi.json`, but its adapter reads
 seven endpoints and is hand-written too, against fixtures captured from 0.6.5.
 Dispatcharr serves OpenAPI only at runtime (`/api/swagger.json`), with nothing
-committed for the nightly check to fetch, so its adapter is hand-written against
+committed to fetch, so its adapter is hand-written against
 fixtures captured from 0.33.0 and pins the minor it was written for instead.
 Shelfmark publishes no spec, only a written API page, and is hand-written
 against fixtures captured from v1.6.1. SuggestArr serves OpenAPI at runtime on
@@ -620,25 +368,6 @@ captured from 3.33.0. Emby serves its swagger only from the running server, so
 its dialect of the Jellyfin adapter is contracted against fixtures captured
 from 4.10.2.0.
 
-### The nightly compatibility check
-
-The same workflow runs `test/contract.test.ts` against the freshly fetched
-specs and `npm run typecheck` against the types regenerated from them, so it
-can tell an upstream change that breaks this project from one that does not.
-The two catch different halves: the contract test, a field an adapter reads
-that is no longer declared; the typecheck, one that changed shape under a
-mapper. A red run means either; the PR body names the failing entries.
-
-The PR is opened with `DRIFT_PR_TOKEN`, a repo secret holding a fine-grained
-PAT limited to this repository with read and write on Contents and Pull
-requests. A PR opened with the default `GITHUB_TOKEN` raises no `pull_request`
-event, so CI would never run on it, and dispatching `ci.yml` against the branch
-does not help: those check runs land on the commit but do not count for the PR.
-If the secret is missing or the token has expired, the job falls back to
-`GITHUB_TOKEN` and the PR opens with no checks. Close and reopen it to run CI,
-then renew the token. The twelve hand-written services are invisible to this
-check: only a live call catches their drift.
-
 Two things worth knowing before you touch this:
 
 - **The generator runs through `npx` at a pinned version, not as a
@@ -646,39 +375,6 @@ Two things worth knowing before you touch this:
   project is pinned to TypeScript 6, so a local install cannot resolve.
 - **The generated types are nullable where the spec says nullable.** If a mapper
   fails to typecheck against them, fix the mapper; do not widen it with a cast.
-
-## Testing the Proxmox scripts
-
-No maintainer runs Proxmox, so a change under `proxmox/` merges on the text
-guards in `test/proxmoxScripts.test.ts` and then needs a volunteer with a PVE
-host to run it for real. Point `COMMUNITY_SCRIPTS_URL` at the raw `proxmox/`
-base of the branch under test and run `proxmox/ct/arr-mcp.sh` from the host.
-Two runs cover it:
-
-- **A fresh install.** `systemctl show -p User arr-mcp` prints `User=arr-mcp`,
-  `stat -c %U /config/config.yaml` prints `arr-mcp` once the instance is
-  claimed, and saving a service in the UI succeeds.
-- **An `update` over an existing root install.** The same three checks pass,
-  the existing config survives, and `grep CORE_URL /usr/bin/update` after the
-  update shows the pinned commit.
-
-Report results on #265, or open a new issue.
-
-## Screenshots
-
-`screenshots/` is regenerated, never taken by hand:
-
-```bash
-npx playwright install chromium   # once; the npm package ships no browser
-npm run screenshots
-```
-
-Every page in `docs/` and the README comes from `scripts/lib/uiFixture.ts`:
-invented services, frozen timestamps, no config read and no service contacted,
-because these pages render token names, the MCP endpoint host and every service
-URL, and `screenshots/` is public. The fixture is typed against the page
-functions' own parameters, so a page that gains a required field fails
-`npm run typecheck`.
 
 ## Recorded fixtures
 
@@ -760,5 +456,5 @@ Review `git diff test/fixtures/` before committing regardless.
 
 ## Reporting a bug
 
-Please include service versions, your arr-mcp version, and redacted logs.
+Please include service versions, your media-mcp version, and redacted logs.
 Redact API keys and MCP tokens.
