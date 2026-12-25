@@ -66,6 +66,13 @@ describe('search_media for podcasts', () => {
         expect((structuredContent.items as { id: string }[]).map(i => i.id)).toEqual([e.id]);
     });
 
+    it('finds a show by the second half of a joined word', async () => {
+        const server = new FakePodfetch();
+        const show = server.show({ name: 'Anti-Racism Daily' });
+        const { structuredContent } = await podfetchTools(server).call('search_media', { query: 'racism', kind: 'podcast' });
+        expect(structuredContent.items).toMatchObject([{ kind: 'podcast', id: show }]);
+    });
+
     it('asks PodFetch only for podcasts', async () => {
         const server = new FakePodfetch();
         const { call } = podfetchTools(server);

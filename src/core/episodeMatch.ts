@@ -18,18 +18,16 @@ const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\
 /** The number on its own, so 37 is found in neither 137, 370, 3.37 nor 37.5. */
 const whole = (n: string): string => `0*${escapeRegExp(n)}(?!\\d|[.,:]\\d)`;
 const carries = (n: string): RegExp => new RegExp(`(?<!\\d)(?<!\\d[.,:])${whole(n)}`);
-/** The number as the episode's own: after a marker, or leading the title. */
-const numbered = (n: string): RegExp => {
-    const start = '^[^\\p{L}\\p{N}]*';
-    const end = '\\s*(?:$|[:.|)\\]]|[\\-\\u2013\\u2014](?!\\S))';
-    const forms = [
-        `(?<![\\p{L}\\p{N}])(?:(?:s\\d+\\s*)?(?:e|ep|episode)|folge)[\\s.:#]*${whole(n)}(?!\\p{L})`,
-        `${start}(?:#|no|nr|number|nummer)[\\s.:#]*${whole(n)}(?!\\p{L})`,
-        `#\\s*${whole(n)}${end}`,
-        `${start}${whole(n)}${end}`
-    ];
-    return new RegExp(forms.join('|'), 'iu');
-};
+/**
+ * The number as the episode's own: at the start of the title, bare or after
+ * `#`, `Episode`, `Ep`, `E` or `Folge`, with a separator or nothing behind it.
+ * Anywhere else it can be read as something else, so it is asked about.
+ */
+const numbered = (n: string): RegExp =>
+    new RegExp(
+        `^[^\\p{L}\\p{N}]*(?:(?:#|(?:(?:s\\d+\\s*)?(?:e|ep|episode)|folge)(?!\\p{L}))[\\s.:#]*)?${whole(n)}\\s*(?:$|[:|)\\]]|[\\-\\u2013\\u2014](?!\\S))`,
+        'iu'
+    );
 
 /** `episodes` newest first, as the answer is too. */
 export function matchEpisodes<T extends { title: string }>(episodes: readonly T[], asked: string): EpisodeMatch<T> {

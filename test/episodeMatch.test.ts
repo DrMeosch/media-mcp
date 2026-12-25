@@ -15,7 +15,7 @@ describe('matchEpisodes', () => {
         }
     });
 
-    it.each(['37: Colon', '37. Dot', 'Episode 37 - Words', 'Ep. 37 Words', 'S02E37 Words', 'Folge 37: Worte', 'Nr. 37 Worte', 'The show #037'])('knows the episode number in %s', title => {
+    it.each(['37: Colon', '37 | Bar', '#037', 'Episode 37 - Words', 'Ep. 37: Words', 'S02E37 - Words', 'Folge 37: Worte'])('knows the episode number in %s', title => {
         expect(match([title, 'Another'], '37')).toEqual({ certain: true, titles: [title] });
     });
 
@@ -31,7 +31,14 @@ describe('matchEpisodes', () => {
         ['10-Minute Meditation', '10'],
         ['9-11 Revisited', '9'],
         ['Inside Number 10', '10'],
-        ['The #1 mistake', '1']
+        ['The #1 mistake', '1'],
+        ['House of the Dragon Episode 5 Recap', '5'],
+        ['#120 - Star Wars: Episode 4', '4'],
+        ['No. 10 Downing Street', '10'],
+        ['Number 1 Hits', '1'],
+        ['Why We Are #1', '1'],
+        ['24. Dezember in Wien', '24'],
+        ['Nr. 37 Worte', '37']
     ])('does not take the number in %s for an episode number', (title, asked) => {
         expect(match([title, 'Another'], asked)).toEqual({ certain: false, titles: [title] });
     });

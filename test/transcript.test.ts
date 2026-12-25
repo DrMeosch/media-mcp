@@ -72,6 +72,22 @@ describe('findPassages', () => {
         expect(findPassages(talk, 'lighthouse')).toEqual([talk[2]]);
     });
 
+    it.each([
+        ['The U.S.-China trade war', 'China'],
+        ['the post-Cold War order', 'cold war'],
+        ['an anti-inflation law', 'inflation'],
+        ['He came\u2014and left', 'and left'],
+        ['and/or nothing', 'or'],
+        ['我们今天讨论经济', '经济']
+    ])('finds the second half of joined words: %s', (text, query) => {
+        expect(findPassages([text], query)).toEqual([text]);
+    });
+
+    it('finds a word of an unspaced script across two passages', () => {
+        const talk = ['我们讨论经', '济问题'];
+        expect(findPassages(talk, '经济')).toEqual(talk);
+    });
+
     it('does not search the time marks', () => {
         expect(findPassages(passages, '0:00:40')).toEqual([]);
     });

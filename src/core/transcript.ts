@@ -1,5 +1,5 @@
 import { stripDangerous } from './fence.ts';
-import { literalTitle } from './titleMatch.ts';
+import { needle, searchText, wholeNeedle } from './titleMatch.ts';
 
 /** One line of a transcript as a service stores it. Times are milliseconds. */
 export type TranscriptSegment = { startMs?: number; speaker?: string; text: string };
@@ -57,8 +57,7 @@ export function passagesOf(segments: readonly TranscriptSegment[]): string[] {
     });
 }
 
-/** With a space in front, so ` ai` is found where a word starts and not in "said". */
-const spoken = (passage: string): string => ` ${literalTitle(passage.replace(/^\[\d+:\d\d:\d\d\] /, ''))}`;
+const spoken = (passage: string): string => searchText(passage.replace(/^\[\d+:\d\d:\d\d\] /, ''));
 
 /**
  * The passages a search in the transcript returns. The phrase first, also where
@@ -66,22 +65,24 @@ const spoken = (passage: string): string => ` ${literalTitle(passage.replace(/^\
  * every word.
  */
 export function findPassages(passages: readonly string[], query: string): string[] {
-    const phrase = literalTitle(query);
+    const phrase = searchText(query).trim();
     if (phrase === '') return [];
-    const wanted = ` ${phrase}`;
+    const wanted = needle(phrase);
     const texts = passages.map(spoken);
     const hits = new Set<number>();
     texts.forEach((text, i) => {
+        const next = texts[i + 1];
         if (text.includes(wanted)) hits.add(i);
-        else if (i + 1 < texts.length && !(texts[i + 1] ?? '').includes(wanted) && `${text}${texts[i + 1]}`.includes(wanted)) {
-            hits.add(i).add(i + 1);
+        else if (next !== undefined && !next.includes(wanted)) {
+            // A script without spaces runs on into the next passage without one.
+            const rest = wanted === phrase ? next.trimStart() : next;
+            if (`${text.trimEnd()}${rest}`.includes(wanted)) hits.add(i).add(i + 1);
         }
     });
     if (hits.size === 0) {
-        const words = phrase.split(' ');
+        const words = phrase.split(' ').map(wholeNeedle);
         texts.forEach((text, i) => {
-            const held = new Set(text.split(' '));
-            if (words.every(w => held.has(w))) hits.add(i);
+            if (words.every(w => text.includes(w))) hits.add(i);
         });
     }
     return passages.filter((_, i) => hits.has(i));

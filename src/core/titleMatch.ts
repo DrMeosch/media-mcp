@@ -40,6 +40,21 @@ export const literalTitle = (value: string): string =>
         .replace(/\s+/g, ' ')
         .trim();
 
+const JOINERS = /[\p{Pd}/\\_…]/gu;
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/** `literalTitle` for a search inside running text: joined words come apart, with a space on either side. */
+export const searchText = (value: string): string => ` ${literalTitle(value.replace(JOINERS, ' '))} `;
+
+/**
+ * What to look for in a `searchText`: the words where a word starts, so "ai" is
+ * not found in "said". A script written without spaces is found anywhere.
+ */
+export const needle = (words: string): string => (UNSPACED.test(words) ? words : ` ${words}`);
+
+/** As `needle`, and where a word ends too. */
+export const wholeNeedle = (word: string): string => (UNSPACED.test(word) ? word : ` ${word} `);
+
 export const RANK_EXACT = 0;
 export const RANK_PREFIX = 1;
 export const RANK_SUBSTRING = 2;

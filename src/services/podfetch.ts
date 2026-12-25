@@ -6,7 +6,7 @@ import { matchEpisodes } from '../core/episodeMatch.ts';
 import { ServiceError } from '../core/errors.ts';
 import { fencer } from '../core/fence.ts';
 import { ServiceHttp } from '../core/http.ts';
-import { literalTitle } from '../core/titleMatch.ts';
+import { needle, searchText } from '../core/titleMatch.ts';
 import type { TranscriptSegment } from '../core/transcript.ts';
 import type { SearchKind } from '../tools/mediaKind.ts';
 import { FETCH_TIMING, FetchRun, isFinal, sleep, type EpisodeFacts, type EpisodeStatus, type FetchTiming } from './podfetchFetch.ts';
@@ -243,7 +243,7 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
     }
 
     async #searchSubscribed(words: string): Promise<SearchHit[]> {
-        const wanted = literalTitle(words).split(' ').filter(w => w !== '');
+        const wanted = searchText(words).split(' ').filter(w => w !== '');
         const [shows, whole] = await Promise.all([this.#shows(), this.#episodesWith(words)]);
         // PodFetch finds the words only side by side. Apart, the longest one finds the candidates.
         // As typed: PodFetch compares its stored text, accents and hyphens included.
@@ -252,8 +252,8 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
             .map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
             .sort((a, b) => b.length - a.length)[0];
         const holdsAll = (text: string): boolean => {
-            const held = ` ${literalTitle(text)}`;
-            return wanted.every(w => held.includes(` ${w}`));
+            const held = searchText(text);
+            return wanted.every(w => held.includes(needle(w)));
         };
         const episodes =
             whole.length > 0 || wanted.length < 2 || longest === undefined
