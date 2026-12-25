@@ -13,7 +13,7 @@ const LATEST = /^(?:the )?(?:latest|newest|most recent|last)(?: (?:episode|one))
 const NUMBER = /^(?:(?:the|episode|folge|ep|no|nr|number|nummer|#)[\s.:]*)*0*(\d{1,6})$/;
 const NO_MATCH_SHOWN = 5;
 /** "S02E05", "Season 2", "Staffel 2": the number may count within that season only. */
-const SEASON = /(?<!\p{L})(?:s\d+\s*e(?:p(?:isode)?)?|season|staffel)\s*\d/iu;
+const SEASON = /(?<![\p{L}\p{N}])(?:s\d+(?=(?:e(?:p(?:isode)?)?)?(?!\p{L}))|(?:season|staffel)(?!\p{L}))/iu;
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -86,7 +86,7 @@ function matchNamed<T extends { title: string }>(episodes: readonly T[], asked: 
     if (same.length === 1) return { certain: true, reason: 'The title is exactly the one asked for.', episodes: same };
     if (same.length > 1) return { certain: false, reason: `${same.length} episodes have exactly this title.`, episodes: same };
     // Joined words count both as one and apart: "U.S.-China" is found as "uschina" and as "us china".
-    const spellings = [words, wordsOf(searchText(asked))];
+    const spellings = [words, wordsOf(normaliseTitle(searchText(asked)))];
     const loose = episodes.filter(e => {
         const title = new Set([...wordsOf(normaliseTitle(e.title)), ...wordsOf(searchText(e.title))]);
         return spellings.some(spelling => spelling.every(w => title.has(w)));

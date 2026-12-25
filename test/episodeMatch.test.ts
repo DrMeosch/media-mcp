@@ -52,7 +52,23 @@ describe('matchEpisodes', () => {
     });
 
     it('is not certain about a number that belongs to a season', () => {
-        for (const title of ['S02E05', 'S01E05 - Words', 's2 ep 5: Words', '5 - Words (Season 2)', 'Episode 5 | Staffel 2']) {
+        for (const title of [
+            'S02E05',
+            'S01E05 - Words',
+            's2 ep 5: Words',
+            'S2 Ep. 5: Words',
+            'S2 Ep.5',
+            'S2 Episode #5',
+            'S02E.05',
+            '5: Words (S2)',
+            '5 - Words (Season 2)',
+            'Episode 5 - S02',
+            'Episode 5 | Staffel 2',
+            'Episode 5 | Season: 2',
+            '#5 - Season Two',
+            '5 - Second season',
+            'Ep 5 - 2. Staffel'
+        ]) {
             expect(match([title, 'Another'], '5'), title).toEqual({ certain: false, titles: [title] });
         }
         expect(match(['S02E05', 'Another'], 's02e05')).toEqual({ certain: true, titles: ['S02E05'] });
@@ -64,6 +80,7 @@ describe('matchEpisodes', () => {
         ['Wait...what happened', 'wait what'],
         ['Wait… what/why', 'what why'],
         ['China trade war', 'china-trade war'],
+        ['US China trade war explained', 'the US-China trade war'],
         ['Spider-Man returns', 'spiderman']
     ])('finds %s by the words %s', (title, asked) => {
         expect(match([title, 'Another'], asked)).toEqual({ certain: false, titles: [title] });
