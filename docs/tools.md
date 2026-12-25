@@ -3882,9 +3882,10 @@ three calls lead to:
   `podcast.match.certain` is true only for the newest episode, for a title given
   in full, and for a number that one title alone carries (37 is not 137), at its
   start and set off from the rest (`#37 - …`, `Episode 37: …`, `37 | …`), in a
-  title that names no season (`S02E37` is not certain for 37). Otherwise it lists
-  the candidates with their dates and says why it is not certain, so the user can
-  be asked.
+  title that names no season: `S02E37`, or the word season, Staffel, series or
+  miniseries, even without a number, makes it uncertain. Otherwise it lists the
+  candidates with their dates and says why it is not certain, so the user can be
+  asked.
 
 Every episode row carries its date, its length, whether the audio is there and
 where its transcript stands. The same `id` works in `get_transcript`, and after a
