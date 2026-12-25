@@ -25,7 +25,7 @@ for (const token of [undefined, 'wrong-token']) {
 const listed = await rpc('tools/list', {}, TOKEN);
 assert.equal(listed.status, 200);
 const tools = (await listed.json()).result.tools.map(t => t.name);
-for (const name of ['get_library', 'search_media', 'add_media', 'get_stack_health']) assert.ok(tools.includes(name), name);
+for (const name of ['get_library', 'search_media', 'add_media', 'get_stack_health', 'fetch_episode', 'get_transcript']) assert.ok(tools.includes(name), name);
 
 const called = await (await rpc('tools/call', { name: 'get_library', arguments: { limit: 5 } }, TOKEN)).json();
 assert.equal(called.result.isError ?? false, false, JSON.stringify(called.result.content));

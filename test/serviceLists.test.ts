@@ -28,6 +28,7 @@ const DISPLAY: Record<ServiceId, string> = {
   grimmory: 'Grimmory',
   suggestarr: 'SuggestArr',
   tracearr: 'Tracearr',
+  podfetch: 'PodFetch',
 };
 const NAMES = Object.values(DISPLAY);
 

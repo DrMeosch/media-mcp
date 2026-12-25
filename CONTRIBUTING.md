@@ -130,9 +130,9 @@ is listed on every stack.
 Fewer tools is better, and the bar for adding one is high. Every tool's name,
 description and schema is sent on every request a client makes, so each tool is
 a standing cost on the context of everyone using the server, and model accuracy
-degrades measurably past roughly 40 tools. There are 44 now, so the ceiling is
-passed and `test/app.test.ts` fails on a forty-fifth. Descriptions are capped
-there too, 1,000 characters each and 29,000 together, so new text needs a
+degrades measurably past roughly 40 tools. There are 46 now, so the ceiling is
+passed and `test/app.test.ts` fails on a forty-seventh. Descriptions are capped
+there too, 1,000 characters each and 30,500 together, so new text needs a
 matching trim somewhere else.
 
 New capability extends an existing tool wherever it can: another parameter or
@@ -199,7 +199,7 @@ arrives here with its next version. The steps, for reading the code:
    `get_library`'s `presence` join reads, because that join needs a single
    counterparty.
 6. **Decide whether it can be configured twice**, and say so in the adapter.
-   Ten of the twenty-four services can be. Copying `plex.ts` gets you
+   Eleven of the twenty-five services can be. Copying `plex.ts` gets you
    `readonly id: string = '<type>'`, the *single*-instance shape, which fails
    closed if wrong. Making it multi-instance is four moves:
 
@@ -257,7 +257,7 @@ tasks whose names contain "Refresh", only one of which is the library scan, and
 Jellyfin's task names are localised (a Dutch server returns "Mediabibliotheek
 scannen").
 
-Nine of the twenty-four services publish no usable OpenAPI spec, and six more
+Nine of the twenty-five services publish no usable OpenAPI spec, and seven more
 have hand-written adapters anyway, so the adapter interface is defined by us and
 must stay hand-writable. Code generation is an implementation detail inside an
 adapter, never the shape of the contract.
@@ -361,7 +361,9 @@ Shelfmark publishes no spec, only a written API page, and is hand-written
 against fixtures captured from v1.6.1. SuggestArr serves OpenAPI at runtime on
 its public `/api/v1`, and its adapter reads few enough fields that it is not
 vendored either, against fixtures captured from v3.5.0. Tracearr serves OpenAPI
-at runtime too, behind its API key, and its adapter reads four routes. Maintainerr serves
+at runtime too, behind its API key, and its adapter reads four routes. PodFetch serves
+OpenAPI at runtime as well, without most of the answers its adapter reads, so that one is
+hand-written against fixtures captured from 6.1.0. Maintainerr serves
 OpenAPI only at
 runtime (`/api/swagger-json`), so its adapter is hand-written against fixtures
 captured from 3.33.0. Emby serves its swagger only from the running server, so

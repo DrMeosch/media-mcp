@@ -161,6 +161,11 @@ Shelfmark's destination, which is Grimmory's Bookdrop when you point them at the
 folder, where `import_download` approves it. The *arr options (`monitor`, profiles,
 root folder, tags, `path`) are refused there.
 
+`fetch_episode` and `add_media` with `service: podfetch` are safe because nothing
+is lost by either: they add a podcast, an audio file or a transcript. They do use
+disk space, bandwidth and the speech service, and the preview says which. Undoing
+them, by deleting an episode or unsubscribing, is done in PodFetch.
+
 Disabling an indexer is undone by enabling it, so `manage_indexer` needs only
 `safe_write`; deleting it throws away the indexer's settings and credentials, so
 `delete_indexer` needs `destructive`.

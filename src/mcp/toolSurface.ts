@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { DOWNLOAD_CLIENTS, KINDS_KEY, SERVICES_KEY, VALUES_KEY, type ServiceId } from '../config/schema.ts';
-import type { LibraryKind } from '../core/resolver.ts';
+import type { SearchKind } from '../tools/mediaKind.ts';
 
 /**
  * Shapes what `tools/list` sends, at registration time (#518).
@@ -40,7 +40,8 @@ export type SurfaceOptions = {
 
 /**
  * Tools that do nothing without one of these services. A write is hidden when
- * none is configured, a read only with `tools.hide_unusable`. A tool that is
+ * none is configured, a read only with `tools.hide_unusable` or when it is in
+ * `HIDDEN_WITHOUT_SERVICE`. A tool that is
  * not listed always shows: the merged reads, the lookups and `diagnose_media`
  * answer something on any stack.
  */
@@ -72,7 +73,9 @@ export const TOOL_SERVICES: Readonly<Record<string, readonly ServiceId[]>> = {
     get_blocklist: ['radarr', 'sonarr', 'whisparr', 'lidarr'],
     remove_blocklist_item: ['radarr', 'sonarr', 'whisparr', 'lidarr'],
     trigger_search: ['radarr', 'sonarr', 'whisparr', 'lidarr'],
-    add_media: ['radarr', 'sonarr', 'whisparr', 'lidarr', 'shelfmark'],
+    add_media: ['radarr', 'sonarr', 'whisparr', 'lidarr', 'shelfmark', 'podfetch'],
+    fetch_episode: ['podfetch'],
+    get_transcript: ['podfetch'],
     trigger_scan: ['radarr', 'sonarr', 'whisparr', 'lidarr', 'jellyfin', 'emby', 'plex', 'grimmory', 'prowlarr'],
     remove_queue_item: ['radarr', 'sonarr', 'whisparr', 'lidarr', 'sabnzbd', 'nzbget', 'transmission', 'qbittorrent', 'deluge', 'shelfmark', 'grimmory'],
     set_monitoring: ['sonarr', 'whisparr', 'lidarr'],
@@ -83,13 +86,21 @@ export const TOOL_SERVICES: Readonly<Record<string, readonly ServiceId[]>> = {
     grab_release: ['radarr', 'sonarr', 'whisparr', 'lidarr', 'shelfmark', 'transmission', 'qbittorrent', 'deluge']
 };
 
+/**
+ * Reads that show nothing at all without their service, unlike the older ones,
+ * which answer empty. Hidden without `tools.hide_unusable`, because the list a
+ * client reads is close to its budget.
+ */
+const HIDDEN_WITHOUT_SERVICE: ReadonlySet<string> = new Set(['get_transcript']);
+
 /** The services that hold each kind. A `kind` field lists only the kinds a configured service holds. */
-export const KIND_SERVICES: Readonly<Record<LibraryKind | 'album', readonly ServiceId[]>> = {
+export const KIND_SERVICES: Readonly<Record<SearchKind, readonly ServiceId[]>> = {
     movie: ['radarr'],
     series: ['sonarr', 'whisparr'],
     artist: ['lidarr'],
     album: ['lidarr'],
-    book: ['shelfmark', 'grimmory']
+    book: ['shelfmark', 'grimmory'],
+    podcast: ['podfetch']
 };
 
 const SAFE_INT = Number.MAX_SAFE_INTEGER;
@@ -103,7 +114,7 @@ const present = (services: readonly string[], opts: SurfaceOptions): boolean =>
 /** Whether a tool is listed to the client: false when none of its services is configured and it is a write or `hide_unusable` is on. */
 export function toolUsable(name: string, opts: SurfaceOptions, write = false): boolean {
     const needs = TOOL_SERVICES[name];
-    return !((write || opts.hideUnusable) && opts.configured.size > 0 && needs !== undefined && !present(needs, opts));
+    return !((write || opts.hideUnusable || HIDDEN_WITHOUT_SERVICE.has(name)) && opts.configured.size > 0 && needs !== undefined && !present(needs, opts));
 }
 
 /**
@@ -197,7 +208,7 @@ export function leanJsonSchema(schema: unknown, io: 'input' | 'output', opts: Su
     }
     if (out[KINDS_KEY] === true) {
         if (Array.isArray(out['enum'])) {
-            const held = (out['enum'] as unknown[]).filter(k => present(KIND_SERVICES[k as LibraryKind | 'album'] ?? [], opts));
+            const held = (out['enum'] as unknown[]).filter(k => present(KIND_SERVICES[k as SearchKind] ?? [], opts));
             // A stack whose services hold no kind (download clients, Seerr)
             // keeps them all: an empty enum would make the field unwritable.
             if (held.length > 0) out['enum'] = held;

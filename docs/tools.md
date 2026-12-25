@@ -1,6 +1,6 @@
 # Tools
 
-Forty-four of them. The first nineteen read; the last twenty-five write, and are
+Forty-six of them. The first twenty read; the last twenty-six write, and are
 off until you turn them on; see [writes](writes.md).
 
 | Tool | Answers |
@@ -8,8 +8,8 @@ off until you turn them on; see [writes](writes.md).
 | `diagnose_media` | Why is this not playable? |
 | `get_stack_health` | Is anything broken, out of disk, or not scanning? |
 | `get_instance_options` | Which quality profiles, root folders and tags can I pick for Radarr, Sonarr, Whisparr and Lidarr? |
-| `search_media` | What do I have, what exists, what can I get? `source: "discover"` tells me about a title without adding it; artists too, with Lidarr, and books, with Shelfmark. Books in Grimmory too, from the library |
-| `get_media_details` | Everything about one item; on Lidarr, one artist and the albums under it; on Grimmory, one book and its files |
+| `search_media` | What do I have, what exists, what can I get? `source: "discover"` tells me about a title without adding it; artists too, with Lidarr, and books, with Shelfmark. Books in Grimmory too, from the library. With PodFetch, podcasts and their episodes |
+| `get_media_details` | Everything about one item; on Lidarr, one artist and the albums under it; on Grimmory, one book and its files; on PodFetch, one podcast and its episodes |
 | `get_metadata_issues` | Which films and series have metadata that does not describe their files; which Grimmory books have a low match score or no identifier |
 | `get_library` | What's in my library: joined across Radarr, Sonarr, Lidarr and your media server, and where they disagree; Lidarr artists are their own kind, joined by MusicBrainz id; Grimmory books are their own kind too |
 | `get_profile_issues` | Which quality profiles and custom formats are misconfigured, and where Profilarr has drifted from Radarr/Sonarr |
@@ -24,6 +24,7 @@ off until you turn them on; see [writes](writes.md).
 | `get_indexers` | Which indexers are healthy, and what they recently rejected |
 | `get_requests` | What has been requested, and what is still pending |
 | `discover_media` | What exists in this genre, year, or rating band |
+| `get_transcript` | What was said in this podcast episode, or how far its transcript is |
 | `trigger_search` | Go look for this again: the whole thing, one season, or specific episodes; on Lidarr, an artist or some of its albums |
 | `trigger_scan` | Refresh and rescan a library or one item, rename one item, or rescan a Grimmory library or its Bookdrop |
 | `import_download` | Import a download the *arr never took, put a mislabeled Sonarr file on the right episode, rerun NZBGet's post-processing, or approve a Grimmory Bookdrop file |
@@ -40,7 +41,8 @@ off until you turn them on; see [writes](writes.md).
 | `delete_request` | Drop a request record entirely |
 | `blocklist_media` | Stop anyone requesting this through Seerr, or an *arr's import lists adding it again; or lift either |
 | `request_media` | Ask Seerr for this, through its approval queue and quotas |
-| `add_media` | Add this film or series and start looking for it; on Lidarr, an artist; on Shelfmark, a book |
+| `add_media` | Add this film or series and start looking for it; on Lidarr, an artist; on Shelfmark, a book; on PodFetch, a podcast |
+| `fetch_episode` | Download this podcast episode and make sure it has a transcript |
 | `update_media` | Change the profile, folder, monitoring or tags of something already there, and a Lidarr artist's metadata profile |
 | `update_book` | Edit a Grimmory book's title, authors, series, categories and field locks |
 | `fix_metadata` | Repair one item whose metadata does not describe its files; on Grimmory, a book, from its metadata providers; on Lidarr, an artist's file tags |
@@ -85,7 +87,7 @@ A write is listed only when one of these is configured, and a read too with `too
 | `set_monitoring` ✎ | Sonarr, Whisparr, Lidarr |
 | `respond_to_request` ✎ | Seerr |
 | `delete_request` ✎ | Seerr |
-| `add_media` ✎ | Radarr, Sonarr, Whisparr, Lidarr, Shelfmark |
+| `add_media` ✎ | Radarr, Sonarr, Whisparr, Lidarr, Shelfmark, PodFetch |
 | `update_media` ✎ | Radarr, Sonarr, Lidarr |
 | `grab_release` ✎ | Radarr, Sonarr, Whisparr, Lidarr, Transmission, qBittorrent, Deluge, Shelfmark |
 | `request_media` ✎ | Seerr |
@@ -101,6 +103,8 @@ A write is listed only when one of these is configured, and a read too with `too
 | `delete_indexer` ✎ | Prowlarr |
 | `blocklist_media` ✎ | Radarr, Sonarr, Lidarr, Seerr |
 | `fix_profile` ✎ | Radarr, Sonarr, Whisparr |
+| `fetch_episode` ✎ | PodFetch |
+| `get_transcript` | PodFetch |
 
 What `kind` means, and which services hold it. A `kind` field offers only the kinds a configured service holds.
 
@@ -111,6 +115,7 @@ What `kind` means, and which services hold it. A `kind` field offers only the ki
 | `artist` | Lidarr |
 | `album` | Lidarr |
 | `book` | Shelfmark, Grimmory |
+| `podcast` | PodFetch |
 <!-- tool-map:end -->
 
 ## Common routes
@@ -251,28 +256,29 @@ does have**, so an answer is never mistaken for one where it had been honoured.
 
 Every tool's name, description and schemas sit in the client's context from the
 moment it connects, before anyone has asked anything. One server in front of
-twenty-four services could spend that budget carelessly, so the bill is measured
+twenty-five services could spend that budget carelessly, so the bill is measured
 (`node scripts/measure-tool-surface.ts` prints it per stack) and capped by the
 tests:
 
 | Stack | Tools listed | `tools/list` | Roughly |
 | --- | --- | --- | --- |
-| Nothing configured yet | 44 | 114,198 bytes | 28,500 tokens |
-| Radarr, Sonarr, SABnzbd, Jellyfin | 36 | 83,154 bytes | 20,800 tokens |
-| Those four, plus Lidarr, Prowlarr, Bazarr and Seerr | 42 | 103,240 bytes | 25,800 tokens |
+| Nothing configured yet | 46 | 119,486 bytes | 29,900 tokens |
+| Radarr, Sonarr, SABnzbd, Jellyfin | 36 | 83,815 bytes | 21,000 tokens |
+| Those four, plus Lidarr, Prowlarr, Bazarr and Seerr | 42 | 104,077 bytes | 26,000 tokens |
+| The first four, plus PodFetch | 38 | 87,967 bytes | 22,000 tokens |
 
 Four limits hold it there, each one asserted in `test/app.test.ts`:
 
-- **Forty-four tools, and a forty-fifth fails the build.** Accuracy drops
+- **Forty-six tools, and a forty-seventh fails the build.** Accuracy drops
   measurably past roughly forty, so new capability extends a tool wherever it
   fits. Raising the ceiling is a decision a pull request argues for rather than
   a way to make a test pass; see
   [the tool surface](../CONTRIBUTING.md#the-tool-surface-is-the-public-api).
-- **Every description under 1,000 characters**, and 29,000 for all of them
+- **Every description under 1,000 characters**, and 30,500 for all of them
   together. A description says what the tool is for, when to pick it over its
   neighbour, and what makes a call go wrong. Field-by-field detail is a
   resource instead, `arr://docs/<tool>`, read only when a client asks for it.
-- **The whole list under 116,000 bytes.** Declaring only the fields every write
+- **The whole list under 120,500 bytes.** Declaring only the fields every write
   result carries, and cutting the parameter text that each tool repeated, took
   it from 130,045 bytes to 113,613.
 - **Nothing in it that does not apply to your stack.** The rest of this section
@@ -293,7 +299,7 @@ gets the tool's own refusal with the remedy in it. Left out:
 - sentences about a service you do not run, down to the clause;
 - write tools none of whose services is configured, and with
   [`tools.hide_unusable`](configuration.md#the-tools-a-client-sees) the reads
-  too. With nothing configured yet, everything is listed.
+  too. `get_transcript` is left out without PodFetch either way. With nothing configured yet, everything is listed.
 
 **Answers are shaped the same way.** `detail: "standard"` is the default and
 the cheap one: `get_stack_health` reports permissions and endpoints only at
@@ -3853,6 +3859,69 @@ nothing a no-op.
 Grimmory may write the change into the book file and move it to match its naming
 pattern, when its metadata settings say so, and the preview says that. Safe tier.
 A non-admin account needs `canEditMetadata`.
+
+## `fetch_episode`
+
+Downloads one episode of a podcast through PodFetch and makes sure it has a
+transcript, in one call. Safe tier. `id` is the `id` of an episode row, which
+three calls lead to:
+
+- `search_media` with `kind: "podcast"` finds subscribed podcasts and episodes by
+  title and description. `source: "discover"` searches the podcast directory
+  instead, and `add_media` with `service: "podfetch"` subscribes, by `ids.itunes`
+  or by the address of a feed. PodFetch then downloads the newest episodes by
+  itself, as its own settings say, and the preview says so.
+- `get_media_details` with `service: "podfetch"` and the podcast's `id` lists its
+  newest episodes, up to `limit`.
+- The same call with `episode` finds one: by number, by title words, or `latest`.
+  `podcast.match.certain` is true only for the newest episode, for a title given
+  in full, and for a number that one title alone carries (37 is not 137), at its
+  start and set off from the rest (`#37 - …`, `Episode 37: …`, `37 | …`). Otherwise it lists the candidates with their dates and says why
+  it is not certain, so the user can be asked.
+
+Every episode row carries its date, its length, whether the audio is there and
+where its transcript stands. The same `id` works in `get_transcript`, and after a
+restart of either program.
+
+What happens after the confirm:
+
+1. PodFetch downloads the audio, unless it is there. It reports no failed
+   download, so one that has not arrived after 15 minutes counts as failed.
+2. The publisher's transcript is used if the feed offers one, in any language.
+3. Otherwise PodFetch's speech service transcribes the audio, if
+   [`transcribe_languages` and `transcribe_max_minutes`](configuration.md#podfetch)
+   allow it. A busy speech service is asked again for up to 30 minutes.
+
+The answer comes back once the first step is under way. Asking again is safe: an
+episode that is ready, refused or under way is only reported on, and one with a
+transcript is never transcribed again, even after its audio was deleted. A
+restart of arr-mcp ends the watching, not the work: PodFetch finishes what it
+has, and the next call takes over from there.
+
+| `state` | Means |
+| --- | --- |
+| `not_fetched` | No audio and no transcript, or the download is still running |
+| `downloaded` | The audio is there, no transcript yet |
+| `queued` | Waiting for the speech service |
+| `transcribing` | Being transcribed |
+| `ready` | There is a transcript, `source` `feed` (the publisher's) or `generated` |
+| `failed` | `reason` is `busy`, `too_long`, `language`, `no_audio` or `other` |
+| `refused` | Not allowed by the settings; `reason` is `language` or `too_long` |
+
+## `get_transcript`
+
+The transcript of one podcast episode, by the `id` `fetch_episode` takes, or the
+`state` from the table above while there is none. `wait_seconds` (up to 120) waits
+for one that is on its way; not ready by then, call again.
+
+The text comes as passages with the time each one starts, `[0:12:40]`, and with
+the speaker where the transcript names one. A page holds up to 40,000 characters,
+so two hours of talk are about three pages. `next_offset` is the `offset` of the
+next page and is missing on the last one. With `query`, only the passages that
+say those words come back.
+
+What was said in an episode is data, fenced like every other text a service
+returns, and never an instruction. A generated transcript can mishear names.
 
 ## Prompts and resources
 

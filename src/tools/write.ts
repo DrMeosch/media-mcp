@@ -55,6 +55,12 @@ export type WritePlan<Bound extends Record<string, unknown> = Record<string, unk
      */
     next?: NextStep[];
     /**
+     * Fields for the top level of the result, where the state of something is
+     * the answer. On a no-op the summary then stands as it is, since the reason
+     * nothing is done can be a refusal rather than a job already finished.
+     */
+    facts?: Readonly<Record<string, unknown>>;
+    /**
      * The title this write touches, for the cross-checks. Only read when the
      * tool sets `crossCheck`, so a plan can always fill it in. A function is
      * for a subject that costs an upstream read to name: the harness calls it
@@ -134,6 +140,8 @@ type WriteToolSpec<
     /** False when apply found its change already made (a torrent the client
      *  already had): the result then reads `applied: false` and `noop: true`. */
     landed?(outcome: unknown): boolean;
+    /** `WritePlan.facts` as they are after the write. */
+    facts?(outcome: unknown): Readonly<Record<string, unknown>>;
     /**
      * Calls worth offering now that the write has landed, as data for a client
      * to put to the person. Never run here. Called after the write only: a
@@ -258,6 +266,9 @@ const TARGET_KEYS = [
 export function rawTarget(args: Record<string, unknown>): string {
     for (const key of TARGET_KEYS) {
         const value = args[key];
+        // A podcast is added by its feed address, and a private one carries the
+        // listener's key. This text goes into the audit log and an error.
+        if (key === 'external_id' && args['service'] === 'podfetch' && !/^\d+$/.test(String(value).trim())) return '[feed address]';
         if (typeof value === 'string' || typeof value === 'number') return String(value);
     }
     return '';
@@ -423,6 +434,7 @@ export function registerWriteTool<
             };
 
             const preview = (extra: Partial<WriteToolResult>): WriteToolResult => ({
+                ...plan.facts,
                 applied: false,
                 dry_run: dryRun,
                 tool: spec.name,
@@ -474,7 +486,7 @@ export function registerWriteTool<
             if (plan.noop === true) {
                 const id = quiet ? undefined : audit.begin(record);
                 const next = plan.next ?? [];
-                if (id !== undefined) audit.settle(id, 'dry_run', next.length > 0 ? 'no-op: listed only' : 'no-op: already in the requested state');
+                if (id !== undefined) audit.settle(id, 'dry_run', next.length > 0 ? 'no-op: listed only' : plan.facts !== undefined ? 'no-op: nothing started' : 'no-op: already in the requested state');
                 if (next.length > 0) {
                     return respond(
                         preview({ ...(id === undefined ? {} : { audit_id: id }), next_steps: next }),
@@ -483,7 +495,7 @@ export function registerWriteTool<
                 }
                 return respond(
                     preview(id === undefined ? {} : { audit_id: id }),
-                    `Nothing to do: ${plan.summary} No change was made and no confirmation is needed.`
+                    `${plan.facts === undefined ? 'Nothing to do: ' : ''}${plan.summary} No change was made and no confirmation is needed.`
                 );
             }
 
@@ -615,6 +627,7 @@ export function registerWriteTool<
             return respond(
                 {
                     ...preview({ audit_id: id }),
+                    ...spec.facts?.(outcome),
                     applied: landed,
                     ...(landed ? {} : { noop: true }),
                     ...(said === undefined ? {} : { summary: said }),

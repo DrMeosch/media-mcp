@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { matchEpisodes } from '../src/core/episodeMatch.ts';
+
+const titles = (...names: string[]) => names.map(title => ({ title }));
+const match = (names: string[], asked: string) => {
+    const { certain, episodes } = matchEpisodes(titles(...names), asked);
+    return { certain, titles: episodes.map(e => e.title) };
+};
+
+describe('matchEpisodes', () => {
+    it('takes a number as a whole number', () => {
+        const show = ['#370 - Later', '#137 - Before', '#37 - The one', '3.37 percent'];
+        for (const asked of ['37', '#37', 'episode 37', 'Folge 37', '037', 'number 37']) {
+            expect(match(show, asked), asked).toEqual({ certain: true, titles: ['#37 - The one'] });
+        }
+    });
+
+    it.each(['37: Colon', '37 | Bar', '#037', 'Episode 37 - Words', 'Ep. 37: Words', 'S02E37 - Words', 'Folge 37: Worte'])('knows the episode number in %s', title => {
+        expect(match([title, 'Another'], '37')).toEqual({ certain: true, titles: [title] });
+    });
+
+    it('is not certain when a second title has the number, and lists the numbered one first', () => {
+        expect(match(['#90 - 37 ways to count', '#37 - The one'], '37')).toEqual({ certain: false, titles: ['#37 - The one', '#90 - 37 ways to count'] });
+    });
+
+    it('is not certain when the number is only some number in the title', () => {
+        expect(match(['37 ways to count', 'Another'], '37')).toEqual({ certain: false, titles: ['37 ways to count'] });
+    });
+
+    it.each([
+        ['10-Minute Meditation', '10'],
+        ['9-11 Revisited', '9'],
+        ['Inside Number 10', '10'],
+        ['The #1 mistake', '1'],
+        ['House of the Dragon Episode 5 Recap', '5'],
+        ['#120 - Star Wars: Episode 4', '4'],
+        ['No. 10 Downing Street', '10'],
+        ['Number 1 Hits', '1'],
+        ['Why We Are #1', '1'],
+        ['24. Dezember in Wien', '24'],
+        ['Nr. 37 Worte', '37']
+    ])('does not take the number in %s for an episode number', (title, asked) => {
+        expect(match([title, 'Another'], asked)).toEqual({ certain: false, titles: [title] });
+    });
+
+    it('is certain about words only when they are the whole title', () => {
+        const show = ['The Long Winter', 'A Long Winter in Rome'];
+        expect(match(show, 'the long winter')).toEqual({ certain: true, titles: ['The Long Winter'] });
+        expect(match(show, 'winter rome')).toEqual({ certain: false, titles: ['A Long Winter in Rome'] });
+        expect(match(show, 'winter')).toEqual({ certain: false, titles: show });
+        expect(match(['Rerun', 'Rerun'], 'rerun')).toEqual({ certain: false, titles: ['Rerun', 'Rerun'] });
+    });
+
+    it('takes the first one as the latest', () => {
+        for (const asked of ['latest', 'Latest', 'the latest episode', 'newest']) expect(match(['New', 'Old'], asked)).toEqual({ certain: true, titles: ['New'] });
+        expect(match([], 'latest')).toEqual({ certain: false, titles: [] });
+    });
+
+    it('offers the newest ones when nothing matches, and never as certain', () => {
+        const show = Array.from({ length: 9 }, (_, i) => `#${9 - i} - Words`);
+        expect(match(show, '42')).toEqual({ certain: false, titles: show.slice(0, 5) });
+        expect(match(show, 'nothing like it').certain).toBe(false);
+        expect(match(show, '?!').certain).toBe(false);
+    });
+});

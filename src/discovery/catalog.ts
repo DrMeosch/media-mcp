@@ -260,6 +260,14 @@ export const CATALOG: readonly CatalogEntry[] = [
         }
     },
     {
+        type: 'podfetch',
+        port: 8000,
+        containerNames: ['podfetch'],
+        // Its version needs a key; the manifest of its web app does not.
+        path: '/manifest.json',
+        identify: r => (jsonObject(r)?.name === 'PodFetch' ? matched() : undefined)
+    },
+    {
         type: 'shelfmark',
         port: 8084,
         containerNames: ['shelfmark'],

@@ -6,7 +6,7 @@
 
 ### One MCP server for a home media stack
 
-**Radarr · Sonarr · Whisparr · Lidarr · Prowlarr · Bazarr · Jellyfin · Emby · Plex · Seerr · SABnzbd · NZBGet · Transmission · qBittorrent · Deluge · Profilarr · Cleanuparr · Reclaimerr · Maintainerr · Dispatcharr · Shelfmark · Grimmory · SuggestArr · Tracearr**
+**Radarr · Sonarr · Whisparr · Lidarr · Prowlarr · Bazarr · Jellyfin · Emby · Plex · Seerr · SABnzbd · NZBGet · Transmission · qBittorrent · Deluge · Profilarr · Cleanuparr · Reclaimerr · Maintainerr · Dispatcharr · Shelfmark · Grimmory · SuggestArr · Tracearr · PodFetch**
 
 </div>
 
@@ -21,7 +21,7 @@ thank you. It is not a GitHub fork, and they neither maintain nor support this c
 > Until December 2026 the name `media-mcp` belonged to an image and video server. That program is now
 > **[bottega-mcp](https://github.com/DrMeosch/bottega-mcp)**.
 
-It starts from arr-mcp 2.11.1. The tools and the supported services are the same, all 44 and all 24, and so are the
+It starts from arr-mcp 2.11.1. All its 44 tools and 24 services are here, and so are the
 configuration file, the `ARR_MCP_*` variables, the port and the server name shown to clients.
 
 ### Differences
@@ -107,7 +107,7 @@ See [Configuration](docs/configuration.md) for every setting.
 
 | | |
 | --- | --- |
-| [Tools](docs/tools.md) | All 44, and what each answers |
+| [Tools](docs/tools.md) | All 46, and what each answers |
 | [Writes](docs/writes.md) | Turning them on, the two tiers, preview and confirm |
 | [Configuration](docs/configuration.md) | `config.yaml`, tokens, OAuth, several instances |
 | [Config UI](docs/config-ui.md) | The pages of the web interface |
@@ -122,7 +122,7 @@ See [Configuration](docs/configuration.md) for every setting.
   2.1.3+, Prowlarr 1.0+, Bazarr 1.4+, Jellyfin 10.9+, Emby 4.9.1.80+, Plex Media Server, Seerr 1.0+, SABnzbd 3.0+,
   NZBGet 21.0+, Transmission 3.0+, qBittorrent 4.1+, Deluge 2.0.3+, Profilarr 2.2.0+, Cleanuparr 2.10.0+, Reclaimerr
   0.6.0+, Maintainerr 3.33.0+, Dispatcharr 0.33.0+, Shelfmark 1.5.0+, Grimmory 3.5.0+, SuggestArr 2.11.0+, Tracearr
-  2.7.0+
+  2.7.0+, PodFetch 6.1.0+
 - Docker on amd64, or Node 24+ to run from source
 - An MCP client
 

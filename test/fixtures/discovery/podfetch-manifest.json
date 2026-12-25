@@ -1,0 +1,10 @@
+{
+  "service": "podfetch",
+  "path": "/manifest.json",
+  "source": "live",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": "{\"id\":\"http://podfetch.example:8000/ui/\",\"name\":\"PodFetch\",\"short_name\":\"PodFetch\",\"description\":\"Open source podcast manager and player.\",\"start_url\":\"http://podfetch.example:8000/ui/\",\"scope\":\"http://podfetch.example:8000/ui/\",\"icons\":[{\"src\":\"http://podfetch.example:8000/ui/pwa-192x192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"},{\"src\":\"http://podfetch.example:8000/ui/pwa-512x512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\"},{\"src\":\"http://podfetch.example:8000/ui/pwa-512x512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"maskable any\"}],\"theme_color\":\"#101010\",\"background_color\":\"#101010\",\"display\":\"standalone\",\"orientation\":\"portrait-primary\"}"
+}

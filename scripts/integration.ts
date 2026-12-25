@@ -31,6 +31,7 @@
  * script's stricter promise never to print a service URL, so every printed
  * line (pass or fail) is passed through `redactHosts` first.
  */
+import { listInstances } from '../src/config/instances.ts';
 import { loadConfig } from '../src/config/load.ts';
 import { withScriptToken } from './lib/scriptToken.ts';
 import { buildApp } from '../src/app.ts';
@@ -42,6 +43,7 @@ import { ProfilarrAdapter } from '../src/services/profilarr.ts';
 import { CleanuparrAdapter } from '../src/services/cleanuparr.ts';
 import { ReclaimerrAdapter } from '../src/services/reclaimerr.ts';
 import { MaintainerrAdapter } from '../src/services/maintainerr.ts';
+import { PodfetchAdapter } from '../src/services/podfetch.ts';
 import { SuggestarrAdapter } from '../src/services/suggestarr.ts';
 import { TracearrAdapter } from '../src/services/tracearr.ts';
 import { DispatcharrAdapter } from '../src/services/dispatcharr.ts';
@@ -1140,6 +1142,27 @@ if (config.services?.suggestarr !== undefined) {
 } else {
     console.log('SKIP suggestarr: not configured.');
 }
+
+/** PodFetch, read only: the key check with its version, and where the newest episode of a show stands. Nothing is fetched. */
+for (const instance of listInstances(config)) {
+    if (instance.type !== 'podfetch') continue;
+    const started = performance.now();
+    try {
+        const podfetch = new PodfetchAdapter(instance.config);
+        const connection = await podfetch.testConnection();
+        if (!connection.ok) throw new Error(connection.error?.detail ?? 'connection failed');
+        const found = await podfetch.search('a', 'library', 'podcast');
+        const show = found.find(hit => hit.kind === 'podcast');
+        const details = show === undefined ? undefined : await podfetch.getMediaDetails(show.id, { includeEpisodes: false, episodeLimit: 1, episode: 'latest' });
+        const ms = Math.round(performance.now() - started);
+        console.log(`PASS ${instance.id}: version ${connection.version ?? 'unknown'}, ${found.length} hit(s), newest episode ${details?.podcast?.episodes[0]?.transcript?.state ?? 'none'} (${ms}ms)`);
+        passes += 1;
+    } catch (err) {
+        console.error(`FAIL ${instance.id}: ${redactHosts((err as Error).message, hosts)}`);
+        failures += 1;
+    }
+}
+if (config.services?.podfetch === undefined) console.log('SKIP podfetch: not configured.');
 
 /** Tracearr, read only: the key check with its version, and whether it reaches the media servers it records. */
 if (config.services?.tracearr !== undefined) {

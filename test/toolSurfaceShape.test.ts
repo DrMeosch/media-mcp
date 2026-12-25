@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
 import * as z from 'zod/v4';
+import { listTools, svc } from '../scripts/lib/listTools.ts';
 import { serviceOf, type ServiceId } from '../src/config/schema.ts';
 import type { IndexInput } from '../src/core/resolver.ts';
 import { leanJsonSchema, leanSchema, scopeText, shapeToolSurface, type SurfaceOptions } from '../src/mcp/toolSurface.ts';
@@ -282,6 +283,12 @@ describe('the tool list', () => {
 
     it('hides nothing before anything is configured', () => {
         expect(Object.keys(tools({ configured: new Set(), hideUnusable: true }))).toHaveLength(3);
+    });
+
+    it('hides both podcast tools without PodFetch, and shows them with it', async () => {
+        const listed = async (services: Record<string, unknown>) => (await listTools(services)).map(t => t.name).filter(n => n === 'fetch_episode' || n === 'get_transcript');
+        expect(await listed({ radarr: svc(7878) })).toEqual([]);
+        expect((await listed({ radarr: svc(7878), podfetch: svc(8000) })).sort()).toEqual(['fetch_episode', 'get_transcript']);
     });
 
     it('hides a write tool none of whose services is configured, without hide_unusable', () => {

@@ -221,9 +221,15 @@ unrestricted-shell instances above.
 Outbound requests all go through one HTTP client against a base URL the operator
 configured. Paths are **prefixed, not resolved** (`src/core/http.ts`), so an
 adapter path cannot escape a service's URL base. Configured URLs must be
-`http://` or `https://`, validated at startup. No tool accepts a URL or a
-hostname as an argument, so no model-controlled string decides a network
-destination.
+`http://` or `https://`, validated at startup. arr-mcp itself never connects to
+an address a caller gave it.
+
+Two arguments are addresses that a service connects to instead: the `magnet` of
+`grab_release`, and the feed address `add_media` takes for a podcast. The feed
+address must be `http` or `https`, and every IP address its host name resolves to
+must be public (`src/core/publicAddress.ts`), checked at the preview and again
+at the confirm. The refusal does not repeat the address, and the audit trail
+keeps a hash of it, because a private feed's address holds a key.
 
 The one path-shaped argument is `add_media`'s `root_folder`, and it is a
 **selection, not a value**: the string is matched against the root folders that
@@ -231,8 +237,12 @@ service already has configured, and anything matching none of them is refused
 with the available list rather than passed through (`chooseOne` in
 `src/tools/chooseOne.ts`). The same is true of quality profiles.
 
-**What it does not solve.** Nothing structural outstanding here: the risk was
-designed out rather than mitigated.
+**What it does not solve.** PodFetch looks the host name up again and follows
+redirects, and it checks neither. A feed on a public host can therefore still
+redirect PodFetch to an address inside your network, or change its DNS record
+after the check. What PodFetch reads there has to parse as a podcast feed before
+anything of it is shown. If that is not enough, limit what PodFetch's container
+can reach.
 
 ## MCP06 Intent Flow Subversion
 

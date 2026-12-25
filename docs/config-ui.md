@@ -66,7 +66,7 @@ on every load. The sign-in page is a normal login form.
 
 **The page starts empty.** It shows a card per instance you have actually
 configured, in alphabetical order, and an **Add a service** button, not
-twenty-four blank fieldsets for services you do not run. Each card saves on its
+twenty-five blank fieldsets for services you do not run. Each card saves on its
 own, so editing your 4K Radarr cannot disturb the HD one. A card saves its whole
 form, so if the config changed after the page loaded (through the management
 API, another tab or a hand edit), the save is refused and the page asks you to

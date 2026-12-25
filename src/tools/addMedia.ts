@@ -1,9 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
+import { createHash } from 'node:crypto';
 import { type ServiceId } from '../config/schema.ts';
 import { ServiceError } from '../core/errors.ts';
 import { logger } from '../core/logger.ts';
 import { MUSICBRAINZ_ID } from '../services/lidarr.ts';
+import { PodfetchAdapter } from '../services/podfetch.ts';
 import { NOT_RETRYABLE } from '../services/shelfmark.ts';
 import {
     hasMediaAdd,
@@ -48,25 +50,25 @@ import { topRelease } from './grabRelease.ts';
 
 /** Shelfmark adds a book by queueing a release: it has no library of its own to add to. */
 type BookGrab = ServiceAdapter & ReleaseSearchCapable & ReleaseGrabCapable;
-const canAdd = (a: ServiceAdapter): a is (ServiceAdapter & MediaAddCapable) | BookGrab =>
-    hasMediaAdd(a) || (a.type === 'shelfmark' && hasReleaseSearch(a) && hasReleaseGrab(a));
+const canAdd = (a: ServiceAdapter): a is (ServiceAdapter & MediaAddCapable) | BookGrab | PodfetchAdapter =>
+    hasMediaAdd(a) || a instanceof PodfetchAdapter || (a.type === 'shelfmark' && hasReleaseSearch(a) && hasReleaseGrab(a));
 
 const TARGET = serviceTarget({
-    services: ['radarr', 'sonarr', 'whisparr', 'lidarr', 'shelfmark'],
+    services: ['radarr', 'sonarr', 'whisparr', 'lidarr', 'shelfmark', 'podfetch'],
     can: canAdd,
     cannot: 'cannot add media',
-    hint: 'Radarr adds films by TMDB id, Sonarr and Whisparr series or a site by TVDB id, Lidarr artists by MusicBrainz id, and Shelfmark books by the id of a search_media `source: "discover"` row.'
+    hint: 'Radarr adds films by TMDB id, Sonarr and Whisparr series or a site by TVDB id, Lidarr artists by MusicBrainz id, Shelfmark books by the id of a search_media `source: "discover"` row, and PodFetch podcasts by iTunes id or feed address.'
 });
 
 /**
- * An *arr option on a book. Refused for the same reason as on the wrong *arr:
+ * An *arr option on a book or a podcast. Refused for the same reason as on the wrong *arr:
  * dropping it would add something other than what was asked for.
  */
-function refuseBookOptions(service: ServiceId, given: Record<string, unknown>): void {
+function refuseArrOptions(service: ServiceId, what: 'book' | 'podcast', given: Record<string, unknown>): void {
     const named = Object.keys(given).find(key => given[key] !== undefined);
     if (named === undefined) return;
-    throw new ServiceError('NotFound', service, `${named} is not a book option`, {
-        remedy: 'A book has no quality profile, root folder, monitoring or tags to set: Shelfmark queues the most-downloaded file for it. Drop the option, or choose a file yourself with get_releases and grab_release.'
+    throw new ServiceError('NotFound', service, `${named} is not a ${what} option`, {
+        remedy: what === 'podcast' ? 'Subscribing to a podcast takes only its external_id. Drop the option.' : 'A book has no quality profile, root folder, monitoring or tags to set: Shelfmark queues the most-downloaded file for it. Drop the option, or choose a file yourself with get_releases and grab_release.'
     });
 }
 
@@ -279,12 +281,12 @@ function folderDoubt(path: string, candidate: AddCandidate, type: string, extern
 }
 
 const AddMediaInput = z.object({
-    ...targetInput(TARGET, '{{or: radarr=radarr for a film; sonarr=sonarr for a series; whisparr=whisparr for a site; lidarr=lidarr for an artist; shelfmark=shelfmark for a book}}.'),
+    ...targetInput(TARGET, '{{or: radarr=radarr for a film; sonarr=sonarr for a series; whisparr=whisparr for a site; lidarr=lidarr for an artist; shelfmark=shelfmark for a book; podfetch=podfetch for a podcast}}.'),
     external_id: z
         .string()
         .min(1)
         .describe(
-            '[[radarr|sonarr|whisparr: The {{or: radarr=TMDB id for radarr; sonarr|whisparr=TVDB id for sonarr or whisparr}}, as an integer string.]] [[lidarr: The MusicBrainz artist id, a GUID, for lidarr.]] [[shelfmark: For a book, the `id` of its search row.]] From search_media `source: "discover"`.'
+            '[[radarr|sonarr|whisparr: The {{or: radarr=TMDB id for radarr; sonarr|whisparr=TVDB id for sonarr or whisparr}}, as an integer string.]] [[lidarr: The MusicBrainz artist id, a GUID, for lidarr.]] [[shelfmark: For a book, the `id` of its search row.]] [[podfetch: For a podcast, `ids.itunes` or the address of its feed.]] From search_media `source: "discover"`.'
         ),
     quality_profile: z
         .string()
@@ -340,12 +342,38 @@ const AddMediaInput = z.object({
         .describe('An existing folder under a root folder to adopt as it is, files and all. [[lidarr: Not on Lidarr.]]')
 });
 
+/**
+ * Subscribing to a podcast. A feed address can hold the key of a private feed,
+ * so the plan, which goes to the audit log, the token and the answer, holds
+ * only a hash of it. The hash still ties the token to that one address.
+ */
+async function planSubscription(adapter: PodfetchAdapter, externalId: string): Promise<WritePlan> {
+    const found = await adapter.lookupSubscription(externalId);
+    const itunes = /^\d+$/.test(found.externalId);
+    const key = itunes ? `itunes:${found.externalId}` : `feed:${createHash('sha256').update(found.externalId).digest('hex').slice(0, 16)}`;
+    const target = `${adapter.id}:${key}`;
+    if (found.existing !== undefined) {
+        return { target, summary: `${found.existing.title} is already subscribed in ${adapter.id} (id ${found.existing.id}).`, effects: [], noop: true };
+    }
+    const what = found.title ?? (itunes ? `the podcast with iTunes id ${found.externalId}` : 'the podcast at that feed address');
+    return {
+        target,
+        summary: `Subscribe to ${what} in ${adapter.id}.`,
+        effects: [
+            'PodFetch then downloads the newest episodes by itself, as its own settings say, using disk space and bandwidth.',
+            'It checks the feed for new episodes from then on. Unsubscribing is done in PodFetch.',
+            'Nothing is transcribed until fetch_episode is asked for an episode.'
+        ],
+        args: { externalId: key }
+    };
+}
+
 export function registerAddMedia(server: McpServer, context: WriteContext, adapters: readonly ServiceAdapter[]): void {
     registerWriteTool(server, context, {
         name: 'add_media',
-        title: 'Add a film, series, site, artist or book',
+        title: 'Add a film, series, site, artist, book or podcast',
         description:
-            'Adds {{or: radarr=a film to Radarr; sonarr=a series to Sonarr; whisparr=a site to Whisparr; lidarr=an artist to Lidarr; shelfmark=a book to Shelfmark}}, and by default starts a search. [[shelfmark: A book (the search row `id`) queues its most-downloaded file; none on offer fails.]] [[seerr: For a Seerr request that goes through approval, use request_media.]] Ids come from search_media `source: "discover"`, under `ids`[[radarr|sonarr|whisparr|lidarr: : {{and: radarr=TMDB for Radarr; sonarr=TVDB for Sonarr; whisparr=TVDB for Whisparr (its own scene id in that field); lidarr=MusicBrainz for Lidarr}}]]. With more than one quality profile or root folder, name one: call without them and the preview refuses with the list. [[lidarr: Lidarr takes `monitor` (which albums), `monitor_new_items` and `metadata_profile`; `monitor: "none"` needs `monitored: false` with it, and its search on add covers only monitored, released albums.]] An option sent to the wrong service is refused, not dropped. Previews first; confirm to add. Field reference: arr://docs/add_media.',
+            'Adds {{or: radarr=a film to Radarr; sonarr=a series to Sonarr; whisparr=a site to Whisparr; lidarr=an artist to Lidarr; shelfmark=a book to Shelfmark; podfetch=a podcast to PodFetch}}, and by default starts a search. [[shelfmark: A book (the search row `id`) queues its most-downloaded file; none on offer fails.]] [[seerr: For a Seerr request that goes through approval, use request_media.]] Ids come from search_media `source: "discover"`, under `ids`[[radarr|sonarr|whisparr|lidarr: : {{and: radarr=TMDB for Radarr; sonarr=TVDB for Sonarr; whisparr=TVDB for Whisparr (its own scene id in that field); lidarr=MusicBrainz for Lidarr}}]]. With more than one quality profile or root folder, name one: call without them and the preview refuses with the list. [[lidarr: Lidarr takes `monitor` (which albums), `monitor_new_items` and `metadata_profile`; `monitor: "none"` needs `monitored: false` with it, and its search on add covers only monitored, released albums.]] An option sent to the wrong service is refused, not dropped. Previews first; confirm to add. Field reference: arr://docs/add_media.',
         inputSchema: AddMediaInput,
         // The resolved instance id, not the bare type: permissions are granted per
         // instance, so checking `radarr` against a config that only grants
@@ -354,6 +382,13 @@ export function registerAddMedia(server: McpServer, context: WriteContext, adapt
         operation: 'add_media',
         tier: 'safe',
         crossCheck: 'acquire',
+        // Only PodFetch answers with a string id; the *arrs number theirs.
+        applied: outcome => {
+            const added = outcome as { id?: unknown; title?: unknown } | undefined;
+            return typeof added?.title === 'string' && typeof added.id === 'string'
+                ? `Applied. Subscribed to ${added.title} (id ${added.id}).`
+                : undefined;
+        },
 
         async plan({
             service,
@@ -372,7 +407,7 @@ export function registerAddMedia(server: McpServer, context: WriteContext, adapt
             path
         }, adapter): Promise<WritePlan> {
             if (!hasMediaAdd(adapter)) {
-                refuseBookOptions(service, {
+                refuseArrOptions(service, adapter instanceof PodfetchAdapter ? 'podcast' : 'book', {
                     quality_profile,
                     root_folder,
                     monitor,
@@ -385,6 +420,7 @@ export function registerAddMedia(server: McpServer, context: WriteContext, adapt
                     monitored: monitored ? undefined : false,
                     search_now: search_now === false ? search_now : undefined
                 });
+                if (adapter instanceof PodfetchAdapter) return planSubscription(adapter, external_id);
                 const top = await topRelease(adapter, service, { id: external_id });
                 const target = `${adapter.id}:${top.guid}`;
                 // A queue row's id is the hash of the release's source_id, which is the
@@ -663,7 +699,9 @@ export function registerAddMedia(server: McpServer, context: WriteContext, adapt
             };
         },
 
-        async apply(plan, _args, adapter) {
+        async apply(plan, args, adapter) {
+            // The address from the call, not from the plan: the plan is what the audit keeps.
+            if (adapter instanceof PodfetchAdapter) return adapter.subscribe(args.external_id.trim());
             if (!hasMediaAdd(adapter)) {
                 const { guid, indexerId } = plan.args as { guid: string; indexerId: number };
                 await adapter.grabRelease({ guid, indexerId });

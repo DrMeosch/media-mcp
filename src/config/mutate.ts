@@ -42,6 +42,9 @@ export type InstanceFields = {
     safe_write?: boolean;
     destructive?: boolean;
     allow_metadata_repair?: boolean;
+    /** Empty clears it, so nothing is limited. */
+    transcribe_languages?: string[];
+    transcribe_max_minutes?: number | null;
 };
 
 export class ConfigEditError extends Error {}
@@ -197,6 +200,13 @@ function applyFields(type: ServiceId, base: Entry, fields: InstanceFields): Entr
     }
 
     if (has('allow_metadata_repair') && fields.allow_metadata_repair !== undefined) next.allow_metadata_repair = fields.allow_metadata_repair;
+
+    if (has('transcribe_languages')) {
+        if (fields.transcribe_languages?.length === 0) delete next.transcribe_languages;
+        else if (fields.transcribe_languages !== undefined) next.transcribe_languages = fields.transcribe_languages;
+        if (fields.transcribe_max_minutes === null) delete next.transcribe_max_minutes;
+        else if (fields.transcribe_max_minutes !== undefined) next.transcribe_max_minutes = fields.transcribe_max_minutes;
+    }
 
     if (fields.safe_write !== undefined || fields.destructive !== undefined) {
         next.permissions = {

@@ -31,11 +31,11 @@ services:
     password: "…"
 ```
 
-All twenty-four service ids: `radarr`, `sonarr`, `whisparr`, `lidarr`,
+All twenty-five service ids: `radarr`, `sonarr`, `whisparr`, `lidarr`,
 `prowlarr`, `bazarr`, `jellyfin`, `emby`, `seerr`, `sabnzbd`, `nzbget`,
 `transmission`, `qbittorrent`, `deluge`, `plex`, `profilarr`, `cleanuparr`,
 `reclaimerr`, `maintainerr`, `dispatcharr`, `shelfmark`, `grimmory`,
-`suggestarr`, `tracearr`. Configure only what you run. Running more than one torrent
+`suggestarr`, `tracearr`, `podfetch`. Configure only what you run. Running more than one torrent
 client at once is supported; their queues merge, each item labelled with the
 client it came from.
 
@@ -529,6 +529,41 @@ server, `get_library` can filter on what nobody in the household played, and the
 `delete_media` preview says so too
 ([details](tools.md#what-nobody-in-the-household-played)).
 
+## PodFetch
+
+```yaml
+services:
+  podfetch:
+    url: http://192.168.1.20:8000
+    api_key: "…"
+    transcribe_languages: [en]     # left out: any language
+    transcribe_max_minutes: 120    # left out: any length
+    permissions:
+      safe_write: true             # to subscribe and to fetch episodes
+      destructive: false
+```
+
+`api_key` is the key on the profile page of a PodFetch user. Take one with the
+role admin or uploader: PodFetch lets nobody else subscribe, download or
+transcribe. Needs PodFetch 6.1.0 or newer.
+
+Transcribing is PodFetch's own work. It sends the audio to the speech service
+set in its `TRANSCRIPTION_API_BASE_URL`, and without one only the transcripts a
+publisher offers can be read. The two `transcribe_` settings say what may be
+sent there. They are checked before anything is downloaded, and never hold back
+a publisher's own transcript. A language is compared without its region, so `en`
+covers `en-US`. A feed that names no language or no length is let through, and
+the preview says so; the length is checked again once the file is there.
+
+PodFetch downloads new episodes of a subscribed podcast by itself, as its own
+settings say, and its cleanup may delete the audio later. A transcript outlives
+its audio, so an episode is never transcribed twice.
+
+A private podcast's feed address holds the listener's key, and PodFetch puts its
+own API key into its links. Neither is ever part of an answer, a log line or the
+audit trail. See [`fetch_episode`](tools.md#fetch_episode) and
+[`get_transcript`](tools.md#get_transcript).
+
 ## Dispatcharr
 
 ```yaml
@@ -682,7 +717,7 @@ Cleanuparr, Reclaimerr, Maintainerr, Dispatcharr, Shelfmark, Grimmory,
 SuggestArr and Tracearr for the reasons in their own sections.
 
 Everything else takes a list: Radarr, Sonarr, Lidarr, Bazarr, Prowlarr, SABnzbd,
-NZBGet, Transmission, qBittorrent and Deluge.
+NZBGet, Transmission, qBittorrent, Deluge and PodFetch.
 
 Two download clients, one behind a VPN and one not:
 
@@ -1217,8 +1252,8 @@ lists everything that is trimmed; the short version:
   `sync_database` without Profilarr, and so on. With nothing configured yet,
   every tool is listed.
 
-The reads are still all listed, so a saved prompt keeps finding the tool it
-names. On a small stack you can hide those too:
+The reads are still listed, except `get_transcript` without PodFetch, so a saved
+prompt keeps finding the tool it names. On a small stack you can hide those too:
 
 ```yaml
 tools:

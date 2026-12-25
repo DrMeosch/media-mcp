@@ -1,7 +1,7 @@
 import * as z from 'zod/v4';
 import { KINDS_KEY } from '../config/schema.ts';
 import type { LibraryKind } from '../core/resolver.ts';
-import type { QueueCapable, ServiceAdapter } from '../services/types.ts';
+import type { QueueCapable, SearchCapable, ServiceAdapter } from '../services/types.ts';
 
 /**
  * The `kind` a read can be narrowed to, worded once for every tool that takes
@@ -22,16 +22,17 @@ export const MediaKindSchema = z
  * What `search_media` can narrow to: the library kinds plus `album`, which is
  * not one of them. An album is held by Lidarr, under an artist, and the other
  * reads (get_library, get_queue, get_calendar) have no album row to filter, so
- * the kind is not added to `LibraryKind` or to `MediaKindSchema`.
+ * the kind is not added to `LibraryKind` or to `MediaKindSchema`. `podcast`
+ * covers a show and its episodes, and is likewise only searched.
  */
-export type SearchKind = LibraryKind | 'album';
+export type SearchKind = LibraryKind | 'album' | 'podcast';
 
 export const SearchKindSchema = z
-    .enum(['movie', 'series', 'artist', 'album', 'book'])
+    .enum(['movie', 'series', 'artist', 'album', 'book', 'podcast'])
     .meta({ [KINDS_KEY]: true })
     .optional()
     .describe(
-        'What the title is, which is also the service that holds it. [[radarr: `movie`: Radarr.]] [[sonarr|whisparr: `series`: {{and: sonarr=Sonarr; whisparr=Whisparr}}.]] [[lidarr: `artist`: Lidarr, by artist name. `album`: Lidarr, by album title. A library hit\'s `id` is the album id that set_monitoring, trigger_search and get_releases take; a discover hit is keyed by MusicBrainz id, which they do not.]] [[shelfmark|grimmory: `book`: {{and: shelfmark=Shelfmark; grimmory=Grimmory}}.]] Pass it when the request names one of those services. Services holding another kind are not asked. Omit for all, except that albums are only searched for `album`.'
+        'What the title is, which is also the service that holds it. [[radarr: `movie`: Radarr.]] [[sonarr|whisparr: `series`: {{and: sonarr=Sonarr; whisparr=Whisparr}}.]] [[lidarr: `artist`: Lidarr, by artist name. `album`: Lidarr, by album title. A library hit\'s `id` is the album id that set_monitoring, trigger_search and get_releases take; a discover hit is keyed by MusicBrainz id, which they do not.]] [[shelfmark|grimmory: `book`: {{and: shelfmark=Shelfmark; grimmory=Grimmory}}.]] [[podfetch: `podcast`: PodFetch, shows and episodes.]] Pass it when the request names one of those services. Services holding another kind are not asked. Omit for all, except that albums[[podfetch:  and podcasts]] are only searched for by their kind.'
     );
 
 /**
@@ -48,6 +49,9 @@ const heldKind = (a: ServiceAdapter): LibraryKind | undefined => (a as Partial<Q
  * narrowing also saves the request.
  */
 export const mayHold = (a: ServiceAdapter, kind: SearchKind | undefined): boolean => {
+    // PodFetch: only when podcasts are asked for, and then nothing else.
+    const only = (a as Partial<SearchCapable>).searchKind;
+    if (only !== undefined || kind === 'podcast') return only === kind;
     if (kind === undefined) return true;
     const held = heldKind(a);
     // Lidarr declares `artist` as its queue kind and also holds the albums under it.

@@ -52,7 +52,9 @@ const SERVICE_FIELDS: Record<string, { read: string[]; write: string[] }> = {
     allow_other_users: { read: ['allowOtherUsers'], write: ['allowOtherUsers'] },
     username: { read: ['username'], write: ['username'] },
     password: { read: ['passwordSet'], write: ['password'] },
-    allow_metadata_repair: { read: ['allowMetadataRepair'], write: ['allowMetadataRepair'] }
+    allow_metadata_repair: { read: ['allowMetadataRepair'], write: ['allowMetadataRepair'] },
+    transcribe_languages: { read: ['transcribeLanguages'], write: ['transcribeLanguages'] },
+    transcribe_max_minutes: { read: ['transcribeMaxMinutes'], write: ['transcribeMaxMinutes'] }
 };
 
 type Def = { type: string; shape?: Record<string, unknown>; innerType?: unknown; element?: unknown; in?: unknown; out?: unknown; options?: unknown[] };
@@ -85,7 +87,7 @@ describe('management API parity', () => {
     });
 
     it('reads and writes every service field on /app', async () => {
-        await seedApi({ extra: ["  plex: { url: 'http://plex:32400', api_key: 'plex-token-000', default_user: alice }"] });
+        await seedApi({ extra: ["  plex: { url: 'http://plex:32400', api_key: 'plex-token-000', default_user: alice }", "  podfetch: { url: 'http://podfetch:8000', api_key: 'podfetch-key-000' }"] });
         const apps = (await (await api('/app')).json()) as Record<string, unknown>[];
         const shown = new Set(apps.flatMap(a => Object.keys(a)));
         const writable = Object.keys(AppBody.shape);

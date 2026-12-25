@@ -1,0 +1,37 @@
+{
+  "resultCount": 4,
+  "results": [
+    {
+      "collectionId": 1291579828,
+      "collectionName": "History That Doesn't Suck",
+      "artistName": "Prof. Greg Jackson",
+      "trackCount": 241,
+      "releaseDate": "2026-12-07T04:00:00Z",
+      "feedUrl": "https://feeds.example/feed.xml?key=example-feed-key"
+    },
+    {
+      "collectionId": 1537788786,
+      "collectionName": "The Rest Is History",
+      "artistName": "Goalhanger",
+      "trackCount": 1041,
+      "releaseDate": "2027-01-28T00:00:00Z",
+      "feedUrl": "https://feeds.example/feed.xml?key=example-feed-key"
+    },
+    {
+      "collectionId": 283605519,
+      "collectionName": "Stuff You Missed in History Class",
+      "artistName": "iHeartPodcasts",
+      "trackCount": 2010,
+      "releaseDate": "2026-12-21T14:00:00Z",
+      "feedUrl": "https://feeds.example/feed.xml?key=example-feed-key"
+    },
+    {
+      "collectionId": 1493453604,
+      "collectionName": "HISTORY This Week",
+      "artistName": "The HISTORY® Channel | Back Pocket Studios",
+      "trackCount": 374,
+      "releaseDate": "2026-12-21T09:31:00Z",
+      "feedUrl": "https://feeds.example/feed.xml?key=example-feed-key"
+    }
+  ]
+}

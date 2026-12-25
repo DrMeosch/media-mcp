@@ -1,0 +1,86 @@
+import { normaliseTitle } from './titleMatch.ts';
+
+/**
+ * Which episode of a show someone means by a number, by title words or by
+ * "latest", and whether that is certain. An episode is downloaded and
+ * transcribed on the strength of this, so `certain` is only true when nothing
+ * was guessed; everything else is a list to ask about.
+ */
+type EpisodeMatch<T> = { certain: boolean; reason: string; episodes: T[] };
+
+const LATEST = /^(?:the )?(?:latest|newest|most recent|last)(?: (?:episode|one))?$/;
+/** "37", "#37", "episode 37", "Folge Nr. 37". */
+const NUMBER = /^(?:(?:the|episode|folge|ep|no|nr|number|nummer|#)[\s.:]*)*0*(\d{1,6})$/;
+const NO_MATCH_SHOWN = 5;
+
+const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The number on its own, so 37 is found in neither 137, 370, 3.37 nor 37.5. */
+const whole = (n: string): string => `0*${escapeRegExp(n)}(?!\\d|[.,:]\\d)`;
+const carries = (n: string): RegExp => new RegExp(`(?<!\\d)(?<!\\d[.,:])${whole(n)}`);
+/**
+ * The number as the episode's own: at the start of the title, bare or after
+ * `#`, `Episode`, `Ep`, `E` or `Folge`, with a separator or nothing behind it.
+ * Anywhere else it can be read as something else, so it is asked about.
+ */
+const numbered = (n: string): RegExp =>
+    new RegExp(
+        `^[^\\p{L}\\p{N}]*(?:(?:#|(?:(?:s\\d+\\s*)?(?:e|ep|episode)|folge)(?!\\p{L}))[\\s.:#]*)?${whole(n)}\\s*(?:$|[:|)\\]]|[\\-\\u2013\\u2014](?!\\S))`,
+        'iu'
+    );
+
+/** `episodes` newest first, as the answer is too. */
+export function matchEpisodes<T extends { title: string }>(episodes: readonly T[], asked: string): EpisodeMatch<T> {
+    const wanted = asked.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (LATEST.test(wanted)) {
+        const newest = episodes.slice(0, 1);
+        return newest.length === 0
+            ? { certain: false, reason: 'The show has no episodes yet.', episodes: [] }
+            : { certain: true, reason: 'The newest episode of the show.', episodes: newest };
+    }
+
+    const number = NUMBER.exec(wanted)?.[1];
+    if (number !== undefined) {
+        const n = String(Number(number));
+        const having = episodes.filter(e => carries(n).test(e.title));
+        const own = having.filter(e => numbered(n).test(e.title));
+        if (having.length === 1 && own.length === 1) {
+            return { certain: true, reason: `The only episode numbered ${n}.`, episodes: having };
+        }
+        if (having.length > 0) {
+            const rest = having.filter(e => !own.includes(e));
+            return {
+                certain: false,
+                reason:
+                    having.length === 1
+                        ? `One title contains ${n}, but not clearly as its episode number.`
+                        : `${having.length} titles contain ${n}.`,
+                episodes: [...own, ...rest]
+            };
+        }
+        return nothing(episodes, `No title carries the number ${n}.`);
+    }
+
+    const query = normaliseTitle(asked);
+    const words = query.split(' ').filter(w => w !== '');
+    if (words.length === 0) return nothing(episodes, 'That names no episode.');
+    const same = episodes.filter(e => normaliseTitle(e.title) === query);
+    if (same.length === 1) return { certain: true, reason: 'The title is exactly the one asked for.', episodes: same };
+    if (same.length > 1) return { certain: false, reason: `${same.length} episodes have exactly this title.`, episodes: same };
+    const loose = episodes.filter(e => {
+        const title = new Set(normaliseTitle(e.title).split(' '));
+        return words.every(w => title.has(w));
+    });
+    if (loose.length === 0) return nothing(episodes, 'No title contains all of these words.');
+    return {
+        certain: false,
+        reason: loose.length === 1 ? 'One title contains these words, but it is not the whole title.' : `${loose.length} titles contain these words.`,
+        episodes: loose
+    };
+}
+
+const nothing = <T>(episodes: readonly T[], why: string): EpisodeMatch<T> => ({
+    certain: false,
+    reason: `${why} These are the newest episodes instead.`,
+    episodes: episodes.slice(0, NO_MATCH_SHOWN)
+});
