@@ -43,7 +43,7 @@ describe('the project mark', () => {
         expect(MARK_SVG).toContain('xmlns=');
     });
 
-    // README and Unraid read the committed file; the config UI serves the
+    // The README reads the committed file; the config UI serves the
     // constant. Regenerate with `npm run icon:write` if this fails.
     it('matches the committed assets/logo.svg byte for byte', () => {
         const committed = readFileSync(join(import.meta.dirname, '..', 'assets/logo.svg'), 'utf8');

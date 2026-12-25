@@ -76,7 +76,7 @@ while read -r name url; do
   fi
 
   # Normalise to formatted JSON regardless of whether upstream serves JSON or
-  # YAML, so the nightly diff shows semantic changes rather than reflow noise.
+  # YAML, so a spec diff shows semantic changes rather than reflow noise.
   # A document that parses as neither is a failure for this service alone, for
   # the same reason an unreachable one is: the existing specs/<name>.json is
   # left untouched rather than half-written.
