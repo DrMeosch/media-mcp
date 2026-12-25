@@ -1,4 +1,4 @@
-import { normaliseTitle } from './titleMatch.ts';
+import { normaliseTitle, searchText } from './titleMatch.ts';
 
 /**
  * Which episode of a show someone means by a number, by title words or by
@@ -12,6 +12,8 @@ const LATEST = /^(?:the )?(?:latest|newest|most recent|last)(?: (?:episode|one))
 /** "37", "#37", "episode 37", "Folge Nr. 37". */
 const NUMBER = /^(?:(?:the|episode|folge|ep|no|nr|number|nummer|#)[\s.:]*)*0*(\d{1,6})$/;
 const NO_MATCH_SHOWN = 5;
+/** "S02E05", "Season 2", "Staffel 2": the number may count within that season only. */
+const SEASON = /(?<!\p{L})(?:s\d+\s*e(?:p(?:isode)?)?|season|staffel)\s*\d/iu;
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -29,8 +31,13 @@ const numbered = (n: string): RegExp =>
         'iu'
     );
 
-/** `episodes` newest first, as the answer is too. */
-export function matchEpisodes<T extends { title: string }>(episodes: readonly T[], asked: string): EpisodeMatch<T> {
+const wordsOf = (text: string): string[] => text.split(' ').filter(w => w !== '');
+
+/**
+ * `episodes` newest first, as the answer is too. With `complete` false older
+ * ones are missing, so only the newest can be certain.
+ */
+export function matchEpisodes<T extends { title: string }>(episodes: readonly T[], asked: string, complete = true): EpisodeMatch<T> {
     const wanted = asked.trim().toLowerCase().replace(/\s+/g, ' ');
     if (LATEST.test(wanted)) {
         const newest = episodes.slice(0, 1);
@@ -39,11 +46,22 @@ export function matchEpisodes<T extends { title: string }>(episodes: readonly T[
             : { certain: true, reason: 'The newest episode of the show.', episodes: newest };
     }
 
+    const found = matchNamed(episodes, asked, wanted);
+    return !complete && found.certain
+        ? { ...found, certain: false, reason: 'The show has too many episodes to read them all, so an older one may match too.' }
+        : found;
+}
+
+function matchNamed<T extends { title: string }>(episodes: readonly T[], asked: string, wanted: string): EpisodeMatch<T> {
     const number = NUMBER.exec(wanted)?.[1];
     if (number !== undefined) {
         const n = String(Number(number));
         const having = episodes.filter(e => carries(n).test(e.title));
         const own = having.filter(e => numbered(n).test(e.title));
+        const seasonal = having.length === 1 && own.length === 1 && SEASON.test(having[0]!.title);
+        if (seasonal) {
+            return { certain: false, reason: `The title with ${n} names a season, and episode ${n} of another season may be meant.`, episodes: having };
+        }
         if (having.length === 1 && own.length === 1) {
             return { certain: true, reason: `The only episode numbered ${n}.`, episodes: having };
         }
@@ -62,14 +80,16 @@ export function matchEpisodes<T extends { title: string }>(episodes: readonly T[
     }
 
     const query = normaliseTitle(asked);
-    const words = query.split(' ').filter(w => w !== '');
+    const words = wordsOf(query);
     if (words.length === 0) return nothing(episodes, 'That names no episode.');
     const same = episodes.filter(e => normaliseTitle(e.title) === query);
     if (same.length === 1) return { certain: true, reason: 'The title is exactly the one asked for.', episodes: same };
     if (same.length > 1) return { certain: false, reason: `${same.length} episodes have exactly this title.`, episodes: same };
+    // Joined words count both as one and apart: "U.S.-China" is found as "uschina" and as "us china".
+    const spellings = [words, wordsOf(searchText(asked))];
     const loose = episodes.filter(e => {
-        const title = new Set(normaliseTitle(e.title).split(' '));
-        return words.every(w => title.has(w));
+        const title = new Set([...wordsOf(normaliseTitle(e.title)), ...wordsOf(searchText(e.title))]);
+        return spellings.some(spelling => spelling.every(w => title.has(w)));
     });
     if (loose.length === 0) return nothing(episodes, 'No title contains all of these words.');
     return {

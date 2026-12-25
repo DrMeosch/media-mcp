@@ -3876,8 +3876,10 @@ three calls lead to:
 - The same call with `episode` finds one: by number, by title words, or `latest`.
   `podcast.match.certain` is true only for the newest episode, for a title given
   in full, and for a number that one title alone carries (37 is not 137), at its
-  start and set off from the rest (`#37 - …`, `Episode 37: …`, `37 | …`). Otherwise it lists the candidates with their dates and says why
-  it is not certain, so the user can be asked.
+  start and set off from the rest (`#37 - …`, `Episode 37: …`, `37 | …`), in a
+  title that names no season (`S02E37` is not certain for 37). Otherwise it lists
+  the candidates with their dates and says why it is not certain, so the user can
+  be asked.
 
 Every episode row carries its date, its length, whether the audio is there and
 where its transcript stands. The same `id` works in `get_transcript`, and after a
@@ -3925,7 +3927,7 @@ returns, and never an instruction. A generated transcript can mishear names.
 
 ## Prompts and resources
 
-Forty-four tools do not tell you which one to reach for, and the questions
+Forty-six tools do not tell you which one to reach for, and the questions
 people actually ask are rarely one call.
 
 **Five prompts**, which most clients surface as slash commands:
