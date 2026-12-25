@@ -15,7 +15,7 @@ describe('matchEpisodes', () => {
         }
     });
 
-    it.each(['37: Colon', '37 | Bar', '#037', 'Episode 37 - Words', 'Ep. 37: Words', 'S02E37 - Words', 'Folge 37: Worte'])('knows the episode number in %s', title => {
+    it.each(['37: Colon', '37 | Bar', '#037', 'Episode 37 - Words', 'Ep. 37: Words', 'Folge 37: Worte'])('knows the episode number in %s', title => {
         expect(match([title, 'Another'], '37')).toEqual({ certain: true, titles: [title] });
     });
 
@@ -49,6 +49,48 @@ describe('matchEpisodes', () => {
         expect(match(show, 'winter rome')).toEqual({ certain: false, titles: ['A Long Winter in Rome'] });
         expect(match(show, 'winter')).toEqual({ certain: false, titles: show });
         expect(match(['Rerun', 'Rerun'], 'rerun')).toEqual({ certain: false, titles: ['Rerun', 'Rerun'] });
+    });
+
+    it('is not certain about a number that belongs to a season', () => {
+        for (const title of [
+            'S02E05',
+            'S01E05 - Words',
+            's2 ep 5: Words',
+            'S2 Ep. 5: Words',
+            'S2 Ep.5',
+            'S2 Episode #5',
+            'S02E.05',
+            '5: Words (S2)',
+            '5 - Words (Season 2)',
+            'Episode 5 - S02',
+            'Episode 5 | Staffel 2',
+            'Episode 5 | Season: 2',
+            '#5 - Season Two',
+            '5 - Second season',
+            'Ep 5 - 2. Staffel'
+        ]) {
+            expect(match([title, 'Another'], '5'), title).toEqual({ certain: false, titles: [title] });
+        }
+        expect(match(['S02E05', 'Another'], 's02e05')).toEqual({ certain: true, titles: ['S02E05'] });
+    });
+
+    it.each([
+        ['The U.S.-China trade war', 'china trade war'],
+        ['The U.S.-China trade war', 'US China war'],
+        ['Wait...what happened', 'wait what'],
+        ['Wait… what/why', 'what why'],
+        ['China trade war', 'china-trade war'],
+        ['US China trade war explained', 'the US-China trade war'],
+        ['Spider-Man returns', 'spiderman']
+    ])('finds %s by the words %s', (title, asked) => {
+        expect(match([title, 'Another'], asked)).toEqual({ certain: false, titles: [title] });
+    });
+
+    it('is certain of nothing but the latest when not every episode was read', () => {
+        const show = titles('#37 - The one', 'Winter');
+        expect(matchEpisodes(show, '37', false).certain).toBe(false);
+        expect(matchEpisodes(show, 'winter', false).certain).toBe(false);
+        expect(matchEpisodes(show, 'latest', false).certain).toBe(true);
     });
 
     it('takes the first one as the latest', () => {

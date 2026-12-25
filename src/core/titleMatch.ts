@@ -40,7 +40,7 @@ export const literalTitle = (value: string): string =>
         .replace(/\s+/g, ' ')
         .trim();
 
-const JOINERS = /[\p{Pd}/\\_…]/gu;
+const JOINERS = /[\p{Pd}/\\_…]|\.{2,}/gu;
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
 /** `literalTitle` for a search inside running text: joined words come apart, with a space on either side. */

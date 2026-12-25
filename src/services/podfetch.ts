@@ -28,7 +28,8 @@ const PAGE = 75;
 const MAX_PAGES = 200;
 /** Transcript states are one small read per episode; this many at a time. */
 const READS_AT_ONCE = 6;
-const REMEMBERED = 5_000;
+/** The largest show that can be listed fits. */
+const REMEMBERED = MAX_PAGES * PAGE;
 /** Subscribing reads the whole feed and its images before it answers. */
 const SUBSCRIBE_TIMEOUT_MS = 90_000;
 /** PodFetch reads an iTunes id into 32 bits. */
@@ -87,6 +88,8 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 const ANY_URL = /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi;
 /** Show notes are HTML, and their links can carry the listener's key. */
 const plain = (html: string): string => html.replace(/<[^>]*>/g, ' ').replace(ANY_URL, '[link]').replace(/\s+/g, ' ').trim();
+/** Rounded up, so a refused episode never reads as no longer than the limit. */
+const minutesOf = (seconds: number): number => Math.ceil(seconds / 60);
 const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max).replace(/\s+\S*$/, '')}...`);
 const fence = fencer('podfetch');
 
@@ -316,7 +319,7 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
             ({ episodes: listed, complete } = await this.#episodes(id, opts.episodeLimit + 1));
         } else {
             const all = await this.#episodes(id, Infinity);
-            const found = matchEpisodes(all.episodes, opts.episode);
+            const found = matchEpisodes(all.episodes, opts.episode, all.complete);
             listed = found.episodes;
             complete = true;
             match = { certain: found.certain, reason: found.reason, count: found.episodes.length };
@@ -353,7 +356,7 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
             id: e.id,
             title: fence(e.title, 'title'),
             ...(e.date === undefined ? {} : { date: e.date.slice(0, 10) }),
-            ...(e.seconds === undefined ? {} : { minutes: Math.max(1, Math.round(e.seconds / 60)) }),
+            ...(e.seconds === undefined ? {} : { minutes: minutesOf(e.seconds) }),
             audio: e.hasAudio
         };
     }
@@ -434,9 +437,10 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
             if (known === undefined) {
                 const show = showOf(await this.#http.get<RawPodcast>(`${API}/podcasts/reverse/episode/${id}`));
                 if (show === undefined) throw missing();
-                await this.#episodes(show.id, Infinity);
-                known = this.#known.get(id);
+                // Taken from the listing itself: another show's may push it out of `#known` meanwhile.
+                known = (await this.#episodes(show.id, Infinity)).episodes.find(e => e.id === id);
                 if (known === undefined) throw missing();
+                remember(this.#known, id, known);
             }
             const [row, show] = await Promise.all([
                 this.#http.get<{ podcastEpisode?: RawEpisode }>(`${API}/episodes/${known.routeId}`),
@@ -502,7 +506,7 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
             return {
                 state: 'refused',
                 reason: 'too_long',
-                message: `The episode is ${Math.ceil(episode.seconds / 60)} minutes long, and at most ${this.#maxMinutes} may be transcribed (transcribe_max_minutes). The feed has no transcript of its own.`
+                message: `The episode is ${minutesOf(episode.seconds)} minutes long, and at most ${this.#maxMinutes} may be transcribed (transcribe_max_minutes). The feed has no transcript of its own.`
             };
         }
         return undefined;

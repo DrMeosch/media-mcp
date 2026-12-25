@@ -106,6 +106,23 @@ describe('get_media_details of a podcast', () => {
         }
     });
 
+    it('fetches the newest episode of a show with thousands of them', async () => {
+        const server = new FakePodfetch();
+        const show = server.show();
+        const day = (n: number): string => new Date(Date.UTC(2000, 0, 1) + n * 86_400_000).toISOString();
+        const all = Array.from({ length: 5_100 }, (_, i) => server.episode(show, `#${5_100 - i}`, { date_of_recording: day(5_100 - i) }));
+        // A server that has only been told the id, as after a restart.
+        const { adapter } = podfetchTools(server);
+        expect((await adapter.episode(all[0]!.id)).episode.id).toBe(all[0]!.id);
+    }, 30_000);
+
+    it('gives one length in the row and in the refusal', async () => {
+        const server = new FakePodfetch();
+        const e = server.episode(server.show({ language: 'en' }), 'Short', { total_time: 200 });
+        const { episode, status } = await podfetchTools(server, { transcribe_max_minutes: 3 }).adapter.episode(e.id);
+        expect(status.message).toContain(`${episode.minutes} minutes long`);
+    });
+
     it('says so when it is not certain, and asks for a choice', async () => {
         const { call, server, showId } = one();
         server.episode(showId, '#90 - 37 ways to count');
