@@ -1,17 +1,15 @@
 #!/bin/bash
 # Sets the image reference the deployment repository pins: usage update-pin.sh <checkout> <reference> [<pending>]
 # <reference> is ghcr.io/drmeosch/media-mcp:<version>-<short commit>@sha256:<digest> of a build of this repository,
-# <pending> the commit of a still open pull request that proposes a build. Edits only the image line in the file of the
-# arr services and leaves it uncommitted; no change means there is nothing to propose. The logs of this repository are
-# public and the deployment repository is not: never print a line of the checkout.
+# <pending> the commit of a still open pull request that proposes a build. Edits only the image lines that pin a build
+# of this repository and leaves them uncommitted; no change means there is nothing to propose. The logs of this
+# repository are public and the deployment repository is not: never print a file name or a line of the checkout.
 # Needs GITHUB_REPOSITORY and GH_TOKEN to compare commits.
 set -euo pipefail
 
 checkout=${1:?usage: update-pin.sh <checkout> <reference> [<pending>]}
 reference=${2:?usage: update-pin.sh <checkout> <reference> [<pending>]}
 pending=${3:-}
-# Only this file: another service of the deployment used an image of the same name
-file=src/compose/utile/arr/compose.yml
 pattern='^ *image: ghcr\.io/drmeosch/media-mcp:[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7}@sha256:[0-9a-f]{64}$'
 fail() { echo "::error::$*"; exit 1; }
 
@@ -19,14 +17,15 @@ fail() { echo "::error::$*"; exit 1; }
   fail "$reference is not a pinned reference"
 tag=${BASH_REMATCH[1]}
 
-cd "$checkout"
-[[ -f $file ]] || fail "the file of the arr services is gone"
-if ! grep -qE "$pattern" "$file"; then
+found=$(git -C "$checkout" grep -lE "$pattern" -- '*.yml' '*.yaml') || found=
+if [[ -z $found ]]; then
   # Until a person has made the first switch, the line names the original's image. Anything else is a surprise.
-  grep -qE '^ *image: ghcr\.io/bardesss/arr-mcp:' "$file" || fail "no image line to update"
+  git -C "$checkout" grep -qE '^ *image: ghcr\.io/bardesss/arr-mcp:' -- '*.yml' '*.yaml' || fail "no image line to update"
   echo "::notice::the deployment does not use this image yet, nothing to update"
   exit 0
 fi
+mapfile -t files <<< "$found"
+cd "$checkout"
 
 # Running an old workflow run again must not move the deployment or the open pull request back
 builds() { sed -nE "\\#$pattern#s#.*-([0-9a-f]{7})@.*#\\1#p" "$@" | sort -u; }
@@ -40,11 +39,11 @@ stop_if() { # statuses of $tag against a pinned build (read from stdin) that lea
     fi
   done
 }
-stop_if 'identical|behind' < <(builds "$file")
+stop_if 'identical|behind' < <(builds -- "${files[@]}")
 if [[ -n $pending ]]; then
-  lines=$(git show "$pending:$file" | grep -E "$pattern") || fail "the open pull request pins no build"
+  lines=$(git grep -hE "$pattern" "$pending" -- '*.yml' '*.yaml') || fail "the open pull request pins no build"
   # The same build goes on: an earlier run may have failed before it switched auto-merge on
   stop_if behind < <(builds <<< "$lines")
 fi
 
-sed -i -E "\\#$pattern#s#ghcr\\.io/.*#$reference#" "$file"
+sed -i -E "\\#$pattern#s#ghcr\\.io/.*#$reference#" -- "${files[@]}"

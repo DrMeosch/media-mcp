@@ -23,13 +23,13 @@ chmod +x "$work/bin/gh"
 image=ghcr.io/drmeosch/media-mcp
 reference=$image:2.12.0-bbbbbbb@sha256:$(printf 'b%.0s' {1..64})
 old=$image:2.11.1-aaaaaaa@sha256:$(printf 'a%.0s' {1..64})
-dir=src/compose/utile/arr
-file=$work/repo/$dir/compose.yml
-# A second file with a line of the same image name, which must never change
+file=$work/repo/stack/compose.yml
+# Another image and a mention of this one, which must never change
 other=$work/repo/other.yml
 git init -q "$work/repo"
-mkdir -p "$work/repo/$dir"
-printf '    image: %s\n' "$old" > "$other"
+mkdir -p "$work/repo/stack"
+printf '    image: ghcr.io/example/other:1.0.0\n    # see %s\n' "$old" > "$other"
+untouched=$(cat "$other")
 
 write() { # image-line
   printf 'services:\n  arr-mcp:\n    image: %s\n' "$1" > "$file"
@@ -41,12 +41,12 @@ run() { # image-line compare-status [pending-ref pending-status]; prints the out
     "$script" "$work/repo" "$reference" "${3:-}" 2>&1
 }
 pinned() { sed -n 's/^    image: //p' "$file"; }
-quiet() { [[ $1 != *utile* ]] || fail "the output names a file of the checkout: $1"; }
+quiet() { [[ $1 != *.yml* ]] || fail "the output names a file of the checkout: $1"; }
 
 out=$(run "$old" ahead) || fail "a newer build was refused: $out"
 quiet "$out"
 [[ $(pinned) == "$reference" ]] || fail "a newer build was not set: $(pinned)"
-[[ $(cat "$other") == "    image: $old" ]] || fail "another file changed"
+[[ $(cat "$other") == "$untouched" ]] || fail "another file changed"
 
 for status in behind identical; do
   out=$(run "$old" "$status") || fail "$status is an error: $out"
