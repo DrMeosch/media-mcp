@@ -67,11 +67,22 @@ describe('matchEpisodes', () => {
             'Episode 5 | Season: 2',
             '#5 - Season Two',
             '5 - Second season',
-            'Ep 5 - 2. Staffel'
+            'Ep 5 - 2. Staffel',
+            'Episode 5 - Series 2',
+            '5: Words (Series: II)',
+            '#5 - Series Two',
+            '5 - Second series',
+            'Ep 5 - 2nd Series'
         ]) {
             expect(match([title, 'Another'], '5'), title).toEqual({ certain: false, titles: [title] });
         }
         expect(match(['S02E05', 'Another'], 's02e05')).toEqual({ certain: true, titles: ['S02E05'] });
+    });
+
+    it('takes "series" without a number as an ordinary word', () => {
+        for (const title of ['5: A series of mistakes', 'Episode 5 - The series finale', '5 - Series in one sitting', 'Episode 5: Miniseries 2']) {
+            expect(match([title, 'Another'], '5'), title).toEqual({ certain: true, titles: [title] });
+        }
     });
 
     it.each([

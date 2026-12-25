@@ -12,8 +12,13 @@ const LATEST = /^(?:the )?(?:latest|newest|most recent|last)(?: (?:episode|one))
 /** "37", "#37", "episode 37", "Folge Nr. 37". */
 const NUMBER = /^(?:(?:the|episode|folge|ep|no|nr|number|nummer|#)[\s.:]*)*0*(\d{1,6})$/;
 const NO_MATCH_SHOWN = 5;
-/** "S02E05", "Season 2", "Staffel 2": the number may count within that season only. */
-const SEASON = /(?<![\p{L}\p{N}])(?:s\d+(?=(?:e(?:p(?:isode)?)?)?(?!\p{L}))|(?:season|staffel)(?!\p{L}))/iu;
+/**
+ * "S02E05", "Season 2", "Staffel 2", "Series 2": the number may count within
+ * that season only. "Series" is an ordinary word too, so it counts only with a
+ * number beside it.
+ */
+const SEASON =
+    /(?<![\p{L}\p{N}])(?:s\d+(?=(?:e(?:p(?:isode)?)?)?(?!\p{L}))|(?:season|staffel)(?!\p{L})|series[^\p{L}\p{N}]*(?:\d|(?:[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)(?![\p{L}\p{N}]))|(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)[^\p{L}\p{N}]*series(?!\p{L}))/iu;
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

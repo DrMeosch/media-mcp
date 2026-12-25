@@ -59,8 +59,8 @@ export const CARD_VIEW_HTML = String.raw`<!doctype html>
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; color: var(--fg); font: 14px/1.45 var(--font); }
-#root { padding: 2px; }
-.empty { color: var(--fg-2); padding: 12px 4px; }
+#root:not(:empty) { padding: 2px; }
+.waiting { color: var(--fg-2); padding: 12px 4px; }
 
 .detail { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 .detail .backdrop { position: absolute; inset: -24px; background-size: cover; background-position: center; filter: blur(22px) saturate(1.1); opacity: 0.32; }
@@ -100,7 +100,7 @@ html, body { margin: 0; background: transparent; color: var(--fg); font: 14px/1.
 </style>
 </head>
 <body>
-<div id="root"><div class="empty">Waiting for results…</div></div>
+<div id="root"><div class="waiting">Waiting for results…</div></div>
 <script>
 (function () {
   "use strict";
@@ -157,7 +157,7 @@ html, body { margin: 0; background: transparent; color: var(--fg); font: 14px/1.
     if (vars) for (var key in vars) if (/^--[a-z0-9-]+$/.test(key) && typeof vars[key] === "string") root.style.setProperty(key, vars[key]);
   }
 
-  var lastHeight = 0;
+  var lastHeight = -1;
   function reportSize() {
     var height = Math.ceil(document.documentElement.getBoundingClientRect().height);
     if (height === lastHeight) return;
@@ -296,8 +296,10 @@ html, body { margin: 0; background: transparent; color: var(--fg); font: 14px/1.
     // In the result's _meta, never structuredContent: some clients hand that to the model.
     var cards = result._meta && result._meta["arr-mcp/cards"];
     var items = cards && Array.isArray(cards.items) ? cards.items : [];
+    // The host opens this view for every call of a card tool, a podcast, music or
+    // book answer included. With no card, draw nothing and ask for no height.
     if (result.isError || items.length === 0) {
-      root.appendChild(el("div", "empty", result.isError ? "No card to show." : "No film or series in this answer."));
+      // Nothing to draw; the size report below says 0.
     } else if (cards.view === "detail") {
       root.appendChild(detail(items[0]));
     } else {
