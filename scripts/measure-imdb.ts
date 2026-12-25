@@ -1,8 +1,8 @@
 /**
  * One real IMDb ingest, measured.
  *
- * The numbers in the README come from here. Run it again when they need
- * refreshing: IMDb's dumps grow, and a disk figure quoted in a README is only
+ * The numbers in docs/imdb.md come from here. Run it again when they need
+ * refreshing: IMDb's dumps grow, and a disk figure quoted in a document is only
  * as good as the day it was taken.
  *
  *   node --experimental-strip-types scripts/measure-imdb.ts
