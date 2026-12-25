@@ -12,14 +12,8 @@ coverage
 vitest.config.ts
 eslint.config.mjs
 specs
-screenshots
 scripts
-proxmox
-unraid
 assets
 *.md
-server.json
-glama.json
+!THIRD-PARTY.md
 docker-compose.example.yml
-release-please-config.json
-.release-please-manifest.json

@@ -988,7 +988,7 @@ same tools, prompts and resources as `/mcp`, and reads the same
 `ARR_MCP_CONFIG_DIR`. In the container:
 
 ```bash
-docker run -i --rm -v ./config:/config ghcr.io/bardesss/arr-mcp:latest node dist/src/index.js --stdio
+docker run -i --rm -v ./config:/config ghcr.io/drmeosch/media-mcp:<tag> node dist/src/index.js --stdio
 ```
 
 A stdio connection is **read-only**, whatever `config.yaml` permits, because it

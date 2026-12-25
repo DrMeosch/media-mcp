@@ -23,10 +23,6 @@ WORKDIR /app
 
 ARG ARR_MCP_VERSION=0.0.0-dev
 
-# How the MCP Registry proves we own this image: it pulls the tag `server.json`
-# names and refuses to publish unless this label matches the server name.
-LABEL io.modelcontextprotocol.server.name="io.github.bardesss/arr-mcp"
-
 # The node image already ships a non-root `node` user at 1000:1000, which is
 # also our default PUID/PGID: reuse it rather than creating a second account
 # at the same ids (groupadd -g 1000 fails outright).
@@ -38,6 +34,8 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/package.json ./package.json
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+# MIT requires the licence text to travel with the software.
+COPY LICENSE THIRD-PARTY.md /usr/share/doc/media-mcp/
 
 ENV NODE_ENV=production \
     ARR_MCP_CONFIG_DIR=/config \

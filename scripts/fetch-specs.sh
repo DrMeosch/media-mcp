@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Re-fetches the vendored OpenAPI documents. Run by `npm run specs:fetch` and
-# nightly by .github/workflows/openapi-drift.yml, which opens a PR when the
-# output changes, so an upstream breaking change arrives as a reviewable diff
-# rather than as a user's bug report (design spec §18).
+# Re-fetches the vendored OpenAPI documents. Run by `npm run specs:fetch`.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -79,7 +76,7 @@ while read -r name url; do
   fi
 
   # Normalise to formatted JSON regardless of whether upstream serves JSON or
-  # YAML, so the nightly diff shows semantic changes rather than reflow noise.
+  # YAML, so a spec diff shows semantic changes rather than reflow noise.
   # A document that parses as neither is a failure for this service alone, for
   # the same reason an unreachable one is: the existing specs/<name>.json is
   # left untouched rather than half-written.

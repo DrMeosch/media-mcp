@@ -1,15 +1,15 @@
 // Writes assets/logo.svg from the constant the config UI serves at /ui/icon.svg,
-// so the README, the Unraid template and the favicon cannot drift apart.
+// so the README and the favicon cannot drift apart.
 // test/webIcons.test.ts fails if they do.
 //
-// Also rasterises assets/logo.png: Community Applications renders the icon as an
-// <img> in a grid and wants a raster, so the one drawing serves both.
+// Also rasterises assets/logo.png, for places that want a raster, so the one
+// drawing serves both.
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { MARK_SVG } from '../src/web/icons.ts';
 
-/** What CA's grid asks for. Transparent, so it sits on either theme. */
+/** Edge length of the raster. Transparent, so it sits on either theme. */
 const PNG_SIZE = 256;
 
 const svgTarget = new URL('../assets/logo.svg', import.meta.url);

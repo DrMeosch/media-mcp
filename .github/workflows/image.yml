@@ -1,0 +1,226 @@
+name: Image
+
+# Pull requests (and manual runs) run the test suite, build the linux/amd64 image and test it
+# (test/image/image-test.sh). A push to main that changes the image also publishes the exact image that was tested to
+# ghcr.io/drmeosch/media-mcp, tagged <version of package.json>-<short commit SHA> only, and prints the
+# "<repository>:<tag>@sha256:<digest>" reference in the run summary. A published tag is never replaced.
+# Then it opens a pull request in the deployment repository that sets that reference, with auto-merge on. After a failed
+# run, "Re-run failed jobs" repeats the step. The GitHub App that may write there has its secrets in the environment
+# "infra-bump", which only main can use. These logs are public and that repository is not: print nothing from it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - tsconfig.build.json
+      - Dockerfile
+      - .dockerignore
+      - docker-entrypoint.sh
+      - LICENSE
+      - THIRD-PARTY.md
+      - test/image/**
+      - .github/scripts/update-pin.sh
+      - .github/workflows/image.yml
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/drmeosch/media-mcp
+  LOCAL: media-mcp:tested
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Shell scripts
+        run: shellcheck docker-entrypoint.sh test/image/*.sh .github/scripts/*.sh
+
+      - name: Test the deployment update and the release check
+        run: |
+          .github/scripts/update-pin-test.sh
+          .github/scripts/original-release-test.sh
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.build.outputs.tag }}
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        id: build
+        run: |
+          tag=$(jq -r .version package.json)-${GITHUB_SHA::7}
+          docker build --platform linux/amd64 \
+            --build-arg ARR_MCP_VERSION="$tag" \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.version="$tag" \
+            --label org.opencontainers.image.licenses=MIT \
+            --tag "$LOCAL" .
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Test the image
+        env:
+          TAG: ${{ steps.build.outputs.tag }}
+        run: test/image/image-test.sh "$LOCAL" "$TAG"
+
+      - name: Save the tested image
+        if: env.PUBLISH == 'true'
+        run: docker save "$LOCAL" | zstd -T0 -3 -q -o "$RUNNER_TEMP/image.tar.zst"
+
+      - name: Upload the tested image
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          # Already compressed
+          compression-level: 0
+
+  publish:
+    needs: [test, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    outputs:
+      reference: ${{ steps.push.outputs.reference }}
+    steps:
+      - name: Download the tested image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}
+
+      - name: Load
+        run: zstd -dc "$RUNNER_TEMP/image.tar.zst" | docker load
+
+      - name: Push
+        id: push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.image.outputs.tag }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          tag=$IMAGE:$TAG
+          digest_of() { docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}'; }
+          # A second run for the same commit must not replace the build somebody may have deployed. The first publish
+          # finds no package at all, which the registry reports as "not found" or "denied".
+          if digest=$(digest_of 2> "$RUNNER_TEMP/inspect.log"); then
+            echo "::notice::$tag is already published and stays as it is"
+          elif grep -qiE 'not found|denied|name unknown|manifest unknown' "$RUNNER_TEMP/inspect.log"; then
+            docker tag "$LOCAL" "$tag"
+            docker push --quiet "$tag"
+            digest=$(digest_of)
+          else
+            cat "$RUNNER_TEMP/inspect.log" >&2
+            echo "::error::cannot tell whether $tag is already published"; exit 1
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $tag"; exit 1; }
+          echo "$tag@$digest"
+          echo "reference=$tag@$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Published image"
+            echo
+            echo "    $tag@$digest"
+            echo
+            echo "Version $TAG, commit $GITHUB_SHA, digest $digest"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
+
+  bump:
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: infra-bump
+    concurrency: infra-image-bump
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app
+        with:
+          client-id: ${{ secrets.INFRA_BUMP_APP_ID }}
+          private-key: ${{ secrets.INFRA_BUMP_APP_PRIVATE_KEY }}
+          owner: DrMeosch
+          repositories: infra
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open the pull request
+        env:
+          REFERENCE: ${{ needs.publish.outputs.reference }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}[bot]
+          READ_TOKEN: ${{ github.token }}
+        run: |
+          infra=$RUNNER_TEMP/infra
+          branch=bot/image-media-mcp
+          export GH_TOKEN=$APP_TOKEN
+          gh auth setup-git
+          git clone --quiet --depth 1 --branch master https://github.com/DrMeosch/infra.git "$infra"
+          open_pr() { gh pr list --repo DrMeosch/infra --head "$branch" --base master --json number --jq '.[].number'; }
+          pending=
+          if [ -n "$(open_pr)" ]; then
+            git -C "$infra" fetch --quiet --depth 1 origin "$branch"
+            pending=FETCH_HEAD
+          fi
+          GH_TOKEN=$READ_TOKEN .github/scripts/update-pin.sh "$infra" "$REFERENCE" "$pending"
+          git -C "$infra" diff --quiet && exit 0
+          git -C "$infra" config user.name "$BOT"
+          git -C "$infra" config user.email "$(gh api "/users/$BOT" --jq .id)+$BOT@users.noreply.github.com"
+          git -C "$infra" checkout --quiet -b "$branch"
+          version=${REFERENCE#*:}
+          version=${version%@*}
+          title="chore(compose): media-mcp $version"
+          git -C "$infra" commit --quiet -am "$title"
+          git -C "$infra" push --quiet --force origin "$branch"
+          body="Build: https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"$'\n\n## Changelog\n\n'"Changed: media-mcp $version."
+          cd "$infra"
+          # Asked again: the pull request of an earlier build may have merged while this one was prepared
+          if [ -n "$(open_pr)" ]; then
+            gh pr edit "$branch" --title "$title" --body "$body" > /dev/null
+          else
+            gh pr create --head "$branch" --base master --title "$title" --body "$body" > /dev/null
+          fi
+          gh pr merge "$branch" --auto --merge --match-head-commit "$(git rev-parse HEAD)"

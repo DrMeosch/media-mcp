@@ -6,17 +6,12 @@ const ROOT = join(import.meta.dirname, '..');
 
 /**
  * A UTF-8 byte order mark. Node strips it when `require`-ing JSON, and npm and
- * tsc tolerate it, but `JSON.parse` does not, and release-please parses
- * package.json that way. So a BOM here fails the *release*, days after it
- * passes lint, tests and the Docker build.
- *
- * That is exactly what happened: PowerShell's `Set-Content -Encoding UTF8`
- * writes a BOM on Windows, one edit to package.json broke releases, and every
- * other gate stayed green. This test is the gate that would have caught it.
+ * tsc tolerate it, but `JSON.parse` does not. PowerShell's
+ * `Set-Content -Encoding UTF8` writes one on Windows.
  */
 const BOM = '﻿';
 
-/** Root-level JSON is what the toolchain reads: npm, tsc, release-please. */
+/** Root-level JSON is what the toolchain reads: npm and tsc. */
 async function rootJsonFiles(): Promise<string[]> {
     const entries = await readdir(ROOT, { withFileTypes: true });
     return entries
@@ -105,8 +100,7 @@ describe('repository JSON encoding', () => {
     it('finds the config files it is supposed to be guarding', async () => {
         const files = await rootJsonFiles();
         expect(files).toContain('package.json');
-        expect(files).toContain('release-please-config.json');
-        expect(files).toContain('.release-please-manifest.json');
+        expect(files).toContain('package-lock.json');
     });
 
     it('has no byte order mark in any root JSON file', async () => {
@@ -118,7 +112,7 @@ describe('repository JSON encoding', () => {
         expect(offenders).toEqual([]);
     });
 
-    it('parses strict-JSON config files the way release-please does', async () => {
+    it('parses strict-JSON config files', async () => {
         const files = (await rootJsonFiles()).filter(isStrictJson);
         expect(files.length).toBeGreaterThan(0);
 

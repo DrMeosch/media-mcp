@@ -196,14 +196,10 @@ server does without any change to its source.
 **What arr-mcp does.**
 
 - Nine runtime dependencies, each added deliberately.
-- Dependabot groups non-major updates into one monthly PR per ecosystem.
-  Security updates are exempt from both that schedule and the open-PR limit,
-  and land as soon as the advisory does.
-- Images are built with an SBOM and `provenance: mode=max`, and the pushed
-  digest is attested with `actions/attest-build-provenance`, so you can verify
-  that the image you pulled came from this repository's workflow.
-- The MCP Registry publisher binary is pinned and SHA256-verified rather than
-  curled from `releases/latest`.
+- Dependabot proposes security updates for the npm packages when an advisory
+  appears, and updates for the CI actions and the base image on a schedule.
+- The image is published only from `main`, after the tests passed on the exact
+  build, under a tag that is never reused. Deployments pin its digest.
 - `npm ci` from a committed lockfile, everywhere, including inside the image
   build.
 - `test/dockerGlibc.test.ts` compares the glibc symbols the shipped
@@ -211,8 +207,8 @@ server does without any change to its source.
   Dockerfile names, so a prebuild that outgrows the base image fails CI.
 
 **What it does not solve.** There is no dependency pinning by hash beyond the
-lockfile, and no reproducible-build guarantee. Provenance tells you where the
-image was built, not that its inputs were uncompromised.
+lockfile, no reproducible-build guarantee, and the image carries no signed
+provenance or SBOM. Its digest fixes what runs, not how it was built.
 
 ## MCP05 Command Injection and Execution
 
@@ -419,12 +415,9 @@ point if you want one. Read-only calls are not audited, only logged.
 mostly an organisational problem rather than a property of a server.
 
 What is relevant here: arr-mcp is deliberately **one server for the whole stack**
-rather than one per service, so there is less to lose track of. The
-published image carries the `io.modelcontextprotocol.server.name` label, and the
-MCP Registry refuses to publish unless that label matches the server name it is
-claiming, so a lookalike image cannot claim this identity. `/healthz` reports the
-name and version without authentication, so you can identify what is actually
-running on a port.
+rather than one per service, so there is less to lose track of. `/healthz`
+reports the server's name (`arr-mcp`, kept from the original) and version
+without authentication, so you can identify what is actually running on a port.
 
 ## MCP10 Context Injection and Over-Sharing
 

@@ -2,7 +2,7 @@
  * The stack the screenshots show. Invented, and deliberately so.
  *
  * The pages render token names, an MCP endpoint host and every configured
- * service URL, and `screenshots/` is committed to a public repo, so the shots
+ * service URL, and screenshots are made to be shown in public, so the shots
  * are built from data that never touched `config.yaml` rather than from a live
  * instance with the secrets blanked afterwards. Nothing here is a credential,
  * so nothing here can leak one.

@@ -24,7 +24,7 @@ export default tseslint.config(
                 // The three root/script config files sit outside tsconfig.json's
                 // include and aren't .ts, so they need the default project.
                 projectService: {
-                    allowDefaultProject: ['eslint.config.mjs', 'vitest.config.ts', 'scripts/codegen.mjs']
+                    allowDefaultProject: ['eslint.config.mjs', 'vitest.config.ts', 'scripts/codegen.mjs', 'test/image/*.mjs']
                 },
                 tsconfigRootDir: import.meta.dirname
             }
@@ -33,9 +33,9 @@ export default tseslint.config(
     {
         // Maintainer scripts run in Node directly rather than through the
         // bundled entrypoint, so they need Node's globals declared.
-        files: ['scripts/**/*.mjs'],
+        files: ['scripts/**/*.mjs', 'test/image/*.mjs'],
         languageOptions: {
-            globals: { process: 'readonly', console: 'readonly' }
+            globals: { process: 'readonly', console: 'readonly', fetch: 'readonly' }
         }
     },
     {
@@ -44,8 +44,9 @@ export default tseslint.config(
         // type checker has nothing there to protect: every value it sees is
         // already `any` or unresolved, which is what these rules exist to flag
         // elsewhere.
-        files: ['eslint.config.mjs', 'scripts/codegen.mjs'],
+        files: ['eslint.config.mjs', 'scripts/codegen.mjs', 'test/image/*.mjs'],
         rules: {
+            '@typescript-eslint/no-unsafe-argument': 'off',
             '@typescript-eslint/no-unsafe-assignment': 'off',
             '@typescript-eslint/no-unsafe-call': 'off',
             '@typescript-eslint/no-unsafe-member-access': 'off',

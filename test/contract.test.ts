@@ -175,8 +175,8 @@ const CONTRACTS: Record<string, ServiceContract> = {
                 // is the only API-visible trace of a mapping the service has
                 // lost. `readRootFolders` has read `path` and `freeSpace` here
                 // uncontracted since it was written; contracting all three now
-                // means the nightly spec drift job catches an upstream rename
-                // rather than a user finding a field that silently went empty.
+                // means a spec refresh (`scripts/fetch-specs.sh`) catches an
+                // upstream rename rather than a user finding a field that silently went empty.
                 path: '/api/v3/rootfolder',
                 method: 'get',
                 fixture: 'test/fixtures/radarr/rootfolder.json',
@@ -859,7 +859,7 @@ const CONTRACTS: Record<string, ServiceContract> = {
         ]
     },
     // Bazarr, SABnzbd, Transmission, qBittorrent and Plex publish no OpenAPI document,
-    // so the nightly job cannot see their drift. Fixture-only by necessity.
+    // so a spec refresh cannot see their drift. Fixture-only by necessity.
     bazarr: {
         dependencies: [
             { fixture: 'test/fixtures/bazarr/system-status.json', fields: ['data.bazarr_version'] },
