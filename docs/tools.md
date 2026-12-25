@@ -3905,7 +3905,7 @@ has, and the next call takes over from there.
 | `queued` | Waiting for the speech service |
 | `transcribing` | Being transcribed |
 | `ready` | There is a transcript, `source` `feed` (the publisher's) or `generated` |
-| `failed` | `reason` is `busy`, `too_long`, `no_audio` or `other` |
+| `failed` | `reason` is `busy`, `too_long`, `language`, `no_audio` or `other` |
 | `refused` | Not allowed by the settings; `reason` is `language` or `too_long` |
 
 ## `get_transcript`

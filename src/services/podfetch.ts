@@ -139,6 +139,9 @@ function failureOf(error: string | undefined): EpisodeStatus {
     const status = /HTTP status (\d{3})/.exec(text)?.[1];
     if (status === '429' || status === '503') return { state: 'failed', reason: 'busy', message: 'The speech service was busy.' };
     if (status === '413' || /longer than|too long/i.test(text)) return { state: 'failed', reason: 'too_long', message: 'The speech service does not take a recording this long.' };
+    if (/unsupported_language|does not transcribe the language/i.test(text)) {
+        return { state: 'failed', reason: 'language', message: 'The speech service does not transcribe the language of this episode.' };
+    }
     if (/no downloaded audio/i.test(text)) return { state: 'failed', reason: 'no_audio', message: 'PodFetch had no audio file for this episode.' };
     const detail = clip(text.replace(ANY_URL, '[link]').replace(/^Initial error: |Error context:\s*$/g, '').replace(/\s+/g, ' ').trim(), 300);
     return { state: 'failed', reason: 'other', message: `The transcription failed${detail === '' ? '.' : `: ${fence(detail, 'error')}`}` };
@@ -243,15 +246,19 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
         const wanted = literalTitle(words).split(' ').filter(w => w !== '');
         const [shows, whole] = await Promise.all([this.#shows(), this.#episodesWith(words)]);
         // PodFetch finds the words only side by side. Apart, the longest one finds the candidates.
-        const longest = [...wanted].sort((a, b) => b.length - a.length)[0];
+        // As typed: PodFetch compares its stored text, accents and hyphens included.
+        const longest = words
+            .split(/\s+/)
+            .map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+            .sort((a, b) => b.length - a.length)[0];
         const holdsAll = (text: string): boolean => {
-            const held = literalTitle(text);
-            return wanted.every(w => held.includes(w));
+            const held = ` ${literalTitle(text)}`;
+            return wanted.every(w => held.includes(` ${w}`));
         };
         const episodes =
             whole.length > 0 || wanted.length < 2 || longest === undefined
                 ? whole
-                : (await this.#episodesWith(longest)).filter(e => holdsAll(`${e.title} ${e.description ?? ''}`));
+                : (await this.#episodesWith(longest)).filter(e => holdsAll(`${e.title} ${plain(e.description ?? '')}`));
         const byId = new Map(shows.map(s => [s.id, s]));
         return [
             ...shows.filter(s => wanted.length > 0 && holdsAll(s.title)).map(
@@ -470,8 +477,11 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
         const run = runs.get(this.#runKey(id));
         if (run?.now !== undefined) return run.now;
         if (facts.job === 'waiting') return { state: 'queued', message: 'Waiting to be transcribed.' };
-        if (facts.refusal !== undefined && !facts.publisherPending) return facts.refusal;
-        if (run?.ended !== undefined) return run.ended;
+        const ended = run?.ended;
+        // A refusal is always today's: the settings may have changed since the run. A run that
+        // ended in one has already waited long enough for the publisher's transcript.
+        if (facts.refusal !== undefined && (!facts.publisherPending || ended?.state === 'refused')) return facts.refusal;
+        if (ended !== undefined && ended.state !== 'refused' && !(ended.reason === 'no_audio' && facts.hasAudio)) return ended;
         if (facts.failure !== undefined) return facts.failure;
         return facts.hasAudio
             ? { state: 'downloaded', message: 'The audio is there, but no transcript yet.' }
@@ -501,8 +511,12 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
     /** What a preview should say about what it cannot know yet. */
     transcriptionDoubts(view: EpisodeView): string[] {
         const doubts: string[] = [];
-        if (this.#languages !== undefined && primaryLanguage(view.language) === undefined) {
-            doubts.push(`The feed names no usable language, so it is transcribed as if it were ${this.#languages.join(' or ')}. The text of another language would be wrong.`);
+        if (primaryLanguage(view.language) === undefined) {
+            doubts.push(
+                this.#languages === undefined
+                    ? 'The feed names no usable language, so it is not known before transcribing which one it is.'
+                    : `The feed names no usable language, so it is transcribed as if it were ${this.#languages.join(' or ')}. The text of another language would be wrong.`
+            );
         }
         if (this.#maxMinutes !== undefined && view.episode.minutes === undefined) {
             doubts.push(`The feed gives no length. If the file turns out longer than ${this.#maxMinutes} minutes, it is downloaded but not transcribed.`);

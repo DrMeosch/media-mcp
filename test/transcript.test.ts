@@ -66,6 +66,12 @@ describe('findPassages', () => {
         expect(findPassages(passages, 'submarine')).toEqual([]);
     });
 
+    it('finds a word where it starts, not inside another', () => {
+        const talk = ['[0:00:00] He said wait again', '[0:00:20] about AI and', '[0:00:40] its lighthouses.'];
+        expect(findPassages(talk, 'AI')).toEqual([talk[1]]);
+        expect(findPassages(talk, 'lighthouse')).toEqual([talk[2]]);
+    });
+
     it('does not search the time marks', () => {
         expect(findPassages(passages, '0:00:40')).toEqual([]);
     });

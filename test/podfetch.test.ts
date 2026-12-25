@@ -59,6 +59,13 @@ describe('search_media for podcasts', () => {
         expect((structuredContent.items as { id: string }[]).map(i => i.id)).toEqual([e.id]);
     });
 
+    it('asks PodFetch for a word as typed, accent included', async () => {
+        const server = new FakePodfetch();
+        const e = server.episode(server.show(), 'Österreich und sein Hafen', { description: '<p>Ein</p>' });
+        const { structuredContent } = await podfetchTools(server).call('search_media', { query: 'Hafen Österreich', kind: 'podcast' });
+        expect((structuredContent.items as { id: string }[]).map(i => i.id)).toEqual([e.id]);
+    });
+
     it('asks PodFetch only for podcasts', async () => {
         const server = new FakePodfetch();
         const { call } = podfetchTools(server);
@@ -173,6 +180,30 @@ describe('fetch_episode', () => {
         expect(server.count('POST', '/transcribe')).toBe(0);
     });
 
+    it('says when the feed names no language also without the language setting', async () => {
+        const { call, id } = one({ show: { language: null } });
+        const effects = (await call('fetch_episode', { id })).structuredContent.effects as string[];
+        expect(effects.join(' ')).toContain('names no usable language');
+    });
+
+    it('drops a length refusal once the limit is raised', async () => {
+        const { apply, server, id, state } = one({ episode: { total_time: 0 }, config: LIMITS });
+        server.onDownload = e => void Object.assign(e.row, { status: true, total_time: 9000 });
+        await apply('fetch_episode', { id });
+        await expect.poll(state).toMatchObject({ state: 'refused', reason: 'too_long' });
+        const raised = podfetchTools(server, { transcribe_max_minutes: 200 });
+        expect((await raised.call('get_transcript', { id })).structuredContent.state).toBe('downloaded');
+    });
+
+    it('drops a language refusal once the language is allowed, with the publisher transcript still pending', async () => {
+        const { apply, server, episode, id, state } = one({ show: { language: 'de' }, config: LIMITS });
+        server.feedTranscript(episode, 'pending');
+        await apply('fetch_episode', { id });
+        await expect.poll(state).toMatchObject({ state: 'refused', reason: 'language' });
+        const added = podfetchTools(server, { transcribe_languages: ['en', 'de'] });
+        expect((await added.call('get_transcript', { id })).structuredContent.state).toBe('downloaded');
+    });
+
     it('asks a busy speech service again, and gives up as busy', async () => {
         const passing = one();
         let asked = 0;
@@ -191,6 +222,10 @@ describe('fetch_episode', () => {
     it.each([
         ['too_long', failure('too long')],
         ['no_audio', failure('no audio')],
+        [
+            'language',
+            "whisper transcription request failed with HTTP status 400: the model tiny does not transcribe the language 'de'; use one of en (ISO 639-1 codes)"
+        ],
         ['other', 'whisper transcription request failed with HTTP status 500: at http://gateway.example/v1?key=abc <</>>']
     ])('gives a failed job its reason: %s', async (reason, error) => {
         const { apply, server, id, state, call } = one();
@@ -209,6 +244,9 @@ describe('fetch_episode', () => {
         await apply('fetch_episode', { id });
         expect(await state()).toMatchObject({ state: 'not_fetched' });
         await expect.poll(state).toMatchObject({ state: 'failed', reason: 'no_audio' });
+        server.episodes[0]!.row.status = true;
+        expect(await state()).toMatchObject({ state: 'downloaded' });
+        server.episodes[0]!.row.status = false;
         server.onDownload = download;
         await apply('fetch_episode', { id });
         await expect.poll(state).toMatchObject({ state: 'ready' });

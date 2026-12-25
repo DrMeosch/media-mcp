@@ -57,7 +57,8 @@ export function passagesOf(segments: readonly TranscriptSegment[]): string[] {
     });
 }
 
-const spoken = (passage: string): string => literalTitle(passage.replace(/^\[\d+:\d\d:\d\d\] /, ''));
+/** With a space in front, so ` ai` is found where a word starts and not in "said". */
+const spoken = (passage: string): string => ` ${literalTitle(passage.replace(/^\[\d+:\d\d:\d\d\] /, ''))}`;
 
 /**
  * The passages a search in the transcript returns. The phrase first, also where
@@ -65,18 +66,19 @@ const spoken = (passage: string): string => literalTitle(passage.replace(/^\[\d+
  * every word.
  */
 export function findPassages(passages: readonly string[], query: string): string[] {
-    const wanted = literalTitle(query);
-    if (wanted === '') return [];
+    const phrase = literalTitle(query);
+    if (phrase === '') return [];
+    const wanted = ` ${phrase}`;
     const texts = passages.map(spoken);
     const hits = new Set<number>();
     texts.forEach((text, i) => {
         if (text.includes(wanted)) hits.add(i);
-        else if (i + 1 < texts.length && !(texts[i + 1] ?? '').includes(wanted) && `${text} ${texts[i + 1]}`.includes(wanted)) {
+        else if (i + 1 < texts.length && !(texts[i + 1] ?? '').includes(wanted) && `${text}${texts[i + 1]}`.includes(wanted)) {
             hits.add(i).add(i + 1);
         }
     });
     if (hits.size === 0) {
-        const words = wanted.split(' ');
+        const words = phrase.split(' ');
         texts.forEach((text, i) => {
             const held = new Set(text.split(' '));
             if (words.every(w => held.has(w))) hits.add(i);

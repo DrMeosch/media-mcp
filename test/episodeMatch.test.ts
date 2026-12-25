@@ -27,6 +27,15 @@ describe('matchEpisodes', () => {
         expect(match(['37 ways to count', 'Another'], '37')).toEqual({ certain: false, titles: ['37 ways to count'] });
     });
 
+    it.each([
+        ['10-Minute Meditation', '10'],
+        ['9-11 Revisited', '9'],
+        ['Inside Number 10', '10'],
+        ['The #1 mistake', '1']
+    ])('does not take the number in %s for an episode number', (title, asked) => {
+        expect(match([title, 'Another'], asked)).toEqual({ certain: false, titles: [title] });
+    });
+
     it('is certain about words only when they are the whole title', () => {
         const show = ['The Long Winter', 'A Long Winter in Rome'];
         expect(match(show, 'the long winter')).toEqual({ certain: true, titles: ['The Long Winter'] });
