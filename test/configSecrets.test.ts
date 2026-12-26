@@ -141,6 +141,37 @@ describe('resolveSecrets', () => {
     });
 });
 
+describe('the key of the embedding service inside a PodFetch block', () => {
+    const podfetch = (embeddings: Record<string, unknown>) => ({ url: 'http://podfetch:8000', api_key: '${POD_KEY}', embeddings: { url: 'http://e:4000/v1', model: 'm', ...embeddings } });
+
+    it('is read from the environment or a file like any other, alone and in a list', () => {
+        const config = parse({ podfetch: [{ name: 'a', ...podfetch({ api_key: '${EMB_KEY}' }) }, { name: 'b', ...podfetch({ api_key_file: '/s/emb' }) }] });
+        const resolved = resolveSecrets(config, { env: { POD_KEY: 'pod', EMB_KEY: 'emb' }, readFile: () => 'from-file\n' });
+        expect(resolved.services.podfetch).toMatchObject([
+            { api_key: 'pod', embeddings: { api_key: 'emb' } },
+            { api_key: 'pod', embeddings: { api_key: 'from-file' } }
+        ]);
+        expect(config.services.podfetch).toMatchObject([{ embeddings: { api_key: '${EMB_KEY}' } }, {}]);
+    });
+
+    it('is named by its place when it does not resolve', () => {
+        const config = parse({ podfetch: podfetch({ api_key: '${EMB_KEY}' }) });
+        expect(() => resolveSecrets(config, { env: { POD_KEY: 'pod' } })).toThrow('services.podfetch.embeddings.api_key: environment variable EMB_KEY is not set');
+    });
+
+    it('may be left out, but not given twice', () => {
+        expect(issues({ podfetch: podfetch({}) })).toEqual([]);
+        expect(issues({ podfetch: podfetch({ api_key: 'k', api_key_file: '/s/k' }) })).toEqual([
+            'services.podfetch.embeddings.api_key_file: cannot be set together with api_key; keep one of them'
+        ]);
+    });
+
+    it('needs an address and a model, and names a key it does not know', () => {
+        expect(issues({ podfetch: podfetch({ url: undefined, model: undefined }) }).map(i => i.split(':')[0])).toEqual(['services.podfetch.embeddings.url', 'services.podfetch.embeddings.model']);
+        expect(issues({ podfetch: podfetch({ name: 'x' }) })).toEqual(['services.podfetch.embeddings: Unrecognized key: "name"']);
+    });
+});
+
 describe('loading', () => {
     it('starts with a key from a real file and hands the adapter the resolved key', async () => {
         const dir = await freshDir();

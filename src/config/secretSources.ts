@@ -66,8 +66,9 @@ type SecretReaders = {
 
 const stripOneNewline = (text: string): string => text.replace(/\r?\n$/, '');
 
+/** `where` names the block in a problem, `services.radarr/hd`. */
 function resolveEntry(
-    type: ServiceId,
+    where: string,
     entry: Record<string, unknown>,
     readers: Required<SecretReaders>,
     problems: string[]
@@ -76,7 +77,6 @@ function resolveEntry(
     for (const field of SECRET_FIELDS) {
         const source = secretSource(entry, field);
         if (source === undefined) continue;
-        const where = `services.${instanceId(type, entry.name as string | undefined)}`;
         let value: string | undefined;
         if (source.kind === 'file') {
             try {
@@ -96,6 +96,10 @@ function resolveEntry(
         const { [`${field}_file`]: _file, ...rest } = out;
         out = { ...rest, [field]: value };
     }
+    // PodFetch's embedding service, which has a key of its own.
+    if (entry.embeddings !== undefined) {
+        out = { ...out, embeddings: resolveEntry(`${where}.embeddings`, entry.embeddings as Record<string, unknown>, readers, problems) };
+    }
     return out;
 }
 
@@ -112,10 +116,9 @@ export function resolveSecrets(config: Config, readers: SecretReaders = {}): Con
     const services: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(config.services)) {
         if (value === undefined) continue;
-        const type = key as ServiceId;
-        services[key] = Array.isArray(value)
-            ? value.map(entry => resolveEntry(type, entry as Record<string, unknown>, read, problems))
-            : resolveEntry(type, value, read, problems);
+        const resolve = (entry: Record<string, unknown>): Record<string, unknown> =>
+            resolveEntry(`services.${instanceId(key as ServiceId, entry.name as string | undefined)}`, entry, read, problems);
+        services[key] = Array.isArray(value) ? value.map(entry => resolve(entry as Record<string, unknown>)) : resolve(value);
     }
     if (problems.length > 0) throw new SecretSourceError(problems);
     return { ...config, services: services };

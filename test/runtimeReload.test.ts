@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WriteAudit } from '../src/core/audit.ts';
 import { Runtime } from '../src/core/runtime.ts';
 import { ImdbDataset } from '../src/metadata/imdbDataset.ts';
+import type { PodfetchAdapter } from '../src/services/podfetch.ts';
 import { flush } from './helpers/flush.ts';
 
 // The first load taken while `hold` is set reads the file, reports `read`, then waits for `hold`.
@@ -60,6 +61,24 @@ afterEach(async () => {
 });
 
 describe('Runtime.reload', () => {
+    it('hands on what PodFetch prepared, and stops it once the setting is gone', async () => {
+        const { dir, runtime } = await seeded();
+        const meaning = () => (runtime.current.adapters[0] as PodfetchAdapter).meaning;
+        const write = (rest: string) => writeFile(join(dir, 'config.yaml'), `services:\n  podfetch:\n    url: http://192.0.2.10:8000\n    api_key: k\n${rest}`, 'utf8');
+        const block = '    embeddings: { url: "http://192.0.2.11:4000/v1", model: m }\n';
+        await write(block);
+        await runtime.reload();
+        const first = meaning()!;
+        await write(`    timeout_ms: 5000\n${block}`);
+        await runtime.reload();
+        expect(meaning()).toBe(first);
+        const close = vi.spyOn(first, 'close');
+        await write('');
+        await runtime.reload();
+        expect(meaning()).toBeUndefined();
+        expect(close).toHaveBeenCalledOnce();
+    });
+
     it('runs overlapping reloads one after another, so the last one started wins', async () => {
         const { dir, runtime } = await seeded();
         let release = () => {};

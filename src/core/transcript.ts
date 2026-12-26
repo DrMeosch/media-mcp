@@ -57,19 +57,26 @@ export function passagesOf(segments: readonly TranscriptSegment[]): string[] {
     });
 }
 
-const spoken = (passage: string): string => searchText(passage.replace(/^\[\d+:\d\d:\d\d\] /, ''));
+export const withoutTime = (passage: string): string => passage.replace(/^\[\d+:\d\d:\d\d\] /, '');
+const spoken = (passage: string): string => searchText(withoutTime(passage));
 
 /**
  * The passages a search in the transcript returns. The phrase first, also where
  * it runs from one passage into the next; without a hit, the passages that hold
- * every word.
+ * every word. `nearest` are the positions of passages to return as well.
  */
-export function findPassages(passages: readonly string[], query: string): string[] {
+export function findPassages(passages: readonly string[], query: string, nearest: readonly number[] = []): string[] {
+    const hits = wordHits(passages, query);
+    for (const i of nearest) hits.add(i);
+    return passages.filter((_, i) => hits.has(i));
+}
+
+function wordHits(passages: readonly string[], query: string): Set<number> {
+    const hits = new Set<number>();
     const phrase = searchText(query).trim();
-    if (phrase === '') return [];
+    if (phrase === '') return hits;
     const wanted = needle(phrase);
     const texts = passages.map(spoken);
-    const hits = new Set<number>();
     texts.forEach((text, i) => {
         const next = texts[i + 1];
         if (text.includes(wanted)) hits.add(i);
@@ -85,7 +92,7 @@ export function findPassages(passages: readonly string[], query: string): string
             if (words.every(w => text.includes(w))) hits.add(i);
         });
     }
-    return passages.filter((_, i) => hits.has(i));
+    return hits;
 }
 
 type TranscriptPage = { text: string; offset: number; returned: number; total: number; nextOffset?: number };

@@ -1796,6 +1796,18 @@ describe('the PodFetch transcription limits', () => {
         expect(cleared.transcribe_max_minutes).toBeUndefined();
     });
 
+    it('leaves the embedding service alone, which the card does not show', async () => {
+        const block = '    embeddings:\n      # by meaning\n      url: http://192.0.2.11:4000/v1\n      model: m\n      api_key: embeddings-secret\n      query_prefix: "query: "\n';
+        await seed(PODFETCH + block);
+        await signIn();
+        expect(await everyConfigTab()).not.toContain('embeddings-secret');
+        await save('podfetch', { transcribe_max_minutes: '120' });
+        const file = await readFile(join(dir, 'config.yaml'), 'utf8');
+        expect(file).toContain('transcribe_max_minutes: 120');
+        expect(file).toContain(block);
+        expect(runtime.config.services.podfetch).toMatchObject({ embeddings: { query_prefix: 'query: ' } });
+    });
+
     it('refuses what is not a language or a length, and changes nothing', async () => {
         await seed(PODFETCH);
         await signIn();

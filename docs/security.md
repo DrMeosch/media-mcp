@@ -224,6 +224,11 @@ adapter path cannot escape a service's URL base. Configured URLs must be
 `http://` or `https://`, validated at startup. arr-mcp itself never connects to
 an address a caller gave it.
 
+One of those addresses is not a media service: PodFetch's
+[`embeddings.url`](configuration.md#asking-a-transcript-by-meaning), off until you
+set it. It receives the text of every podcast transcript that is read and every
+question asked about one, and nothing else. No log line holds either.
+
 Two arguments are addresses that a service connects to instead: the `magnet` of
 `grab_release`, and the feed address `add_media` takes for a podcast. The feed
 address must be `http` or `https`, and every IP address its host name resolves to

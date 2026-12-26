@@ -559,6 +559,46 @@ PodFetch downloads new episodes of a subscribed podcast by itself, as its own
 settings say, and its cleanup may delete the audio later. A transcript outlives
 its audio, so an episode is never transcribed twice.
 
+### Asking a transcript by meaning
+
+`get_transcript` finds the passages that say the words of its `query`. With an
+embedding service it also finds the ones that say the same thing in other words
+or in another language:
+
+```yaml
+services:
+  podfetch:
+    url: http://192.168.1.20:8000
+    api_key: "…"
+    embeddings:                    # left out: search by words only
+      url: http://192.168.1.21:4000/v1
+      model: embeddinggemma-300m
+      api_key: ${EMBEDDINGS_API_KEY}   # left out: no key is sent
+      query_prefix: "task: search result | query: "
+      passage_prefix: "title: none | text: "
+```
+
+Any service with OpenAI's `POST /embeddings` works; `url` is the part before
+`/embeddings`. **The transcripts you read and the questions you ask are sent
+there**, so choose one you trust with them. `api_key` can also be
+[a file or a variable](#secrets-from-files-or-the-environment). Some models
+expect a fixed text before a question and before a passage: that is what the two
+prefixes are for, and the ones above belong to EmbeddingGemma. Quote them,
+because the space at the end counts.
+
+An episode is prepared in the background once its transcript is read, in calls of
+16 passages, and kept in memory for the last 50 episodes of each PodFetch. Two
+hours of talk took EmbeddingGemma about a minute on two CPU cores. After a
+restart the next read prepares it again. When the service fails, it is left alone
+for a minute and questions are answered by words, which the answer says. The log
+says when an episode is ready or a call failed, with counts and status codes and
+never with a question or a transcript.
+
+The block is set in `config.yaml` only. The config UI and the management API do
+not show it, and leave it as it is when they save. Remove the block before you go
+back to a version without this feature: such a version does not know it and
+[will not load the file](#when-configyaml-will-not-load).
+
 A private podcast's feed address holds the listener's key, and PodFetch puts its
 own API key into its links. Neither is ever part of an answer, a log line or the
 audit trail. See [`fetch_episode`](tools.md#fetch_episode) and

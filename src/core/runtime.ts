@@ -309,6 +309,7 @@ export class Runtime {
         this.#plaintextOnDisk = plaintextOnDisk;
         this.sessions.bindCredentials(config.auth.password_hash);
         this.#commitDataset(next);
+        for (const old of this.#snapshot.adapters) old.replacedBy?.(snapshot.adapters.find(a => a.id === old.id));
         this.#snapshot = snapshot;
         logger.info({ services: this.#snapshot.adapters.map(a => a.id) }, 'configuration reloaded');
     }

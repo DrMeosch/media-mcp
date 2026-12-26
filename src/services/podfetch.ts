@@ -1,11 +1,12 @@
 import { instanceId } from '../config/instances.ts';
-import type { ConfigByService, ServiceId } from '../config/schema.ts';
+import type { ConfigByService, EmbeddingsConfig, ServiceId } from '../config/schema.ts';
 import { apiKeyHeader } from '../core/auth.ts';
 import { checkPublicUrl, type Resolve } from '../core/publicAddress.ts';
 import { matchEpisodes } from '../core/episodeMatch.ts';
 import { ServiceError } from '../core/errors.ts';
 import { bareName, fencer } from '../core/fence.ts';
 import { ServiceHttp } from '../core/http.ts';
+import { MeaningIndex } from '../core/meaning.ts';
 import { needle, searchText } from '../core/titleMatch.ts';
 import type { TranscriptSegment } from '../core/transcript.ts';
 import type { SearchKind } from '../tools/mediaKind.ts';
@@ -189,6 +190,8 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
     readonly #known = new Map<string, { routeId: string; podcastId: string }>();
     /** Names from the last directory searches, so a preview can say what an iTunes id is. */
     readonly #found = new Map<string, string>();
+    readonly #embeddings: EmbeddingsConfig | undefined;
+    #meaning: MeaningIndex | undefined;
 
     constructor(config: ConfigByService['podfetch'], fetchImpl: typeof fetch = fetch, opts: { timing?: FetchTiming; resolve?: Resolve } = {}) {
         this.instance = config.name;
@@ -198,6 +201,19 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
         this.#maxMinutes = config.transcribe_max_minutes;
         this.#timing = opts.timing ?? FETCH_TIMING;
         this.#resolve = opts.resolve;
+        this.#embeddings = config.embeddings;
+        this.#meaning = config.embeddings === undefined ? undefined : new MeaningIndex(this.id, config.embeddings, fetchImpl);
+    }
+
+    /** Search by meaning in transcripts. Undefined without the `embeddings` setting. */
+    get meaning(): MeaningIndex | undefined {
+        return this.#meaning;
+    }
+
+    /** What was prepared stays through a reload that did not touch its settings. */
+    replacedBy(next: ServiceAdapter | undefined): void {
+        if (next instanceof PodfetchAdapter && this.#meaning?.hasSettings(next.#embeddings) === true) next.#meaning = this.#meaning;
+        else this.#meaning?.close();
     }
 
     async getVersion(): Promise<string> {

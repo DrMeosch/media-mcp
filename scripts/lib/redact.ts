@@ -15,6 +15,15 @@ import type { Config } from '../../src/config/schema.ts';
 
 const PLACEHOLDER = '<configured-host>';
 
+type Block = { url: string; api_key?: string; password?: string; embeddings?: Block };
+
+/** Every block with an address and a credential: each instance, and the embedding service inside a PodFetch one. */
+const blocksOf = (config: Config): Block[] =>
+    listInstances(config).flatMap(instance => {
+        const block = instance.config as Block;
+        return block.embeddings === undefined ? [block] : [block, block.embeddings];
+    });
+
 /**
  * Every host the user configured: hostname and host:port both, longest
  * first so `10.0.0.1:7878` is replaced before the bare `10.0.0.1` inside it.
@@ -25,9 +34,9 @@ const PLACEHOLDER = '<configured-host>';
  */
 export function hostsOf(config: Config): string[] {
     const out = new Set<string>();
-    for (const instance of listInstances(config)) {
+    for (const { url: configured } of blocksOf(config)) {
         try {
-            const url = new URL(instance.config.url);
+            const url = new URL(configured);
             out.add(url.host);
             out.add(url.hostname);
         } catch {
@@ -40,8 +49,7 @@ export function hostsOf(config: Config): string[] {
 /** Every configured credential, so a post-write scan can look for them exactly. */
 export function secretsOf(config: Config): string[] {
     const out: string[] = [];
-    for (const instance of listInstances(config)) {
-        const service = instance.config as { api_key?: string; password?: string };
+    for (const service of blocksOf(config)) {
         if (service.api_key) out.push(service.api_key);
         if (service.password) out.push(service.password);
     }
