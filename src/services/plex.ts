@@ -3,12 +3,12 @@ import type { ConfigByService, ServiceId } from '../config/schema.ts';
 import type { EpisodeRecord, MovieRecord } from '../core/episodeMismatch.ts';
 import type { IndexInput } from '../core/resolver.ts';
 import { plexToken } from '../core/auth.ts';
-import { fenceText } from '../core/fence.ts';
+import { bareName, fenceText } from '../core/fence.ts';
 import { ServiceError, type ServiceErrorKind } from '../core/errors.ts';
 import { ServiceHttp } from '../core/http.ts';
 import { logger } from '../core/logger.ts';
 // A rematch can outlast the default timeout; the value and reasoning are documented in mediaBrowser.ts.
-import { METADATA_REPAIR_TIMEOUT_MS } from './mediaBrowser.ts';
+import { METADATA_REPAIR_TIMEOUT_MS, present } from './mediaBrowser.ts';
 import {
     diagnoseConnection,
     type CommandHandle,
@@ -20,6 +20,7 @@ import {
     type MetadataRepairCapable,
     type PlaybackCapable,
     type PlaybackEntry,
+    type PlaybackStream,
     type ScanState,
     type ScanStateCapable,
     type SearchCapable,
@@ -66,7 +67,17 @@ export type RawPlexItem = {
     viewedAt?: number;
     addedAt?: number;
     Genre?: { tag?: string }[];
-    Media?: { Part?: { file?: string; size?: number }[] }[];
+    Media?: RawMedia[];
+    /** `/status/sessions` only, and only while the server converts or repackages. */
+    TranscodeSession?: {
+        videoDecision?: string;
+        audioDecision?: string;
+        sourceVideoCodec?: unknown;
+        sourceAudioCodec?: unknown;
+        container?: unknown;
+        videoCodec?: unknown;
+        audioCodec?: unknown;
+    };
     /** Modern agents. */
     Guid?: { id?: string }[];
     /** Legacy agents, e.g. `com.plexapp.agents.imdb://tt0111161?lang=en`. */
@@ -89,6 +100,55 @@ export type RawPlexItem = {
      *  refresh. XML-derived, so `locked` arrives as `true`, `1` or `"1"`. */
     Field?: { name?: string; locked?: boolean | number | string }[];
 };
+
+/** `decision` and `selected` are on session rows. `streamType`: 1 video, 2 audio, 3 subtitles. */
+type RawStream = { streamType?: number; codec?: unknown; decision?: string; selected?: boolean | number | string };
+type RawPart = { file?: string; size?: number; container?: unknown; decision?: string; selected?: boolean | number | string; Stream?: RawStream[] };
+type RawMedia = { container?: unknown; selected?: boolean | number | string; Part?: RawPart[] };
+
+/** XML-derived, so a flag arrives as `true`, `1` or `"1"`. */
+const flagged = (v: unknown): boolean => v === true || v === 1 || v === '1';
+
+/**
+ * A title with several versions, none marked, names no file to take codecs from.
+ * While Plex converts, a part, its container and its converted tracks describe what is
+ * delivered, so the file's codecs come from the session. Plex gives no reason.
+ */
+function streamOf(item: RawPlexItem): PlaybackStream | undefined {
+    const session = item.TranscodeSession;
+    if (session === undefined && item.Media === undefined) return undefined;
+    const playing = (p: RawPart) => flagged(p.selected) || p.decision !== undefined;
+    const media = item.Media?.find(m => flagged(m.selected) || m.Part?.some(playing)) ?? (item.Media?.length === 1 ? item.Media[0] : undefined);
+    const part = media?.Part?.find(playing) ?? media?.Part?.[0];
+    const track = (type: number) => part?.Stream?.find(s => s.streamType === type && (type === 1 || flagged(s.selected)));
+    const video = track(1);
+    const audio = track(2);
+    const subtitle = track(3);
+
+    const converting = session !== undefined || part?.decision === 'transcode';
+    const videoDecision = session?.videoDecision ?? video?.decision;
+    const audioDecision = session?.audioDecision ?? audio?.decision;
+    const method = !converting ? 'direct_play' : videoDecision === 'transcode' || audioDecision === 'transcode' ? 'transcode' : 'direct_stream';
+
+    const ofFile = (s: RawStream | undefined, decision: string | undefined) => (decision === 'transcode' ? undefined : bareName(s?.codec));
+    const transcode = converting
+        ? present({
+              container: bareName(session?.container ?? media?.container),
+              videoCodec: videoDecision === 'transcode' ? bareName(session?.videoCodec ?? video?.codec) : undefined,
+              audioCodec: audioDecision === 'transcode' ? bareName(session?.audioCodec ?? audio?.codec) : undefined
+          })
+        : {};
+    return {
+        method,
+        ...present({
+            container: converting ? undefined : bareName(part?.container ?? media?.container),
+            videoCodec: bareName(session?.sourceVideoCodec) ?? ofFile(video, videoDecision),
+            audioCodec: bareName(session?.sourceAudioCodec) ?? ofFile(audio, audioDecision),
+            subtitleCodec: ofFile(subtitle, subtitle?.decision)
+        }),
+        ...(Object.keys(transcode).length === 0 ? {} : { transcode })
+    };
+}
 
 export const unwrap = <T>(body: unknown, key: string): T[] => {
     const rows = (body as MediaContainer | null)?.MediaContainer?.[key];
@@ -412,12 +472,16 @@ export class PlexAdapter
             // about whether an id comes back as a string or a number, and a
             // strict `===` against a number would drop every session.
             .filter(item => String(item.User?.id) === user.id)
-            .map(item => ({
-                ...this.#commonPlayback(user, item),
-                kind: 'now_playing' as const,
-                ...this.#progress(msToSeconds(item.viewOffset), msToSeconds(item.duration)),
-                ...(item.Player?.title === undefined ? {} : { device: item.Player.title })
-            }));
+            .map(item => {
+                const stream = streamOf(item);
+                return {
+                    ...this.#commonPlayback(user, item),
+                    kind: 'now_playing' as const,
+                    ...this.#progress(msToSeconds(item.viewOffset), msToSeconds(item.duration)),
+                    ...(item.Player?.title === undefined ? {} : { device: item.Player.title }),
+                    ...(stream === undefined ? {} : { stream })
+                };
+            });
 
         // A session's ratingKey routinely also shows up in onDeck (the
         // resume list), and without this the same item is reported twice:

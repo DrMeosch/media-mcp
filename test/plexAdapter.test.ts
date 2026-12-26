@@ -17,6 +17,12 @@ const IDENTITY = read('identity.json');
 const ACCOUNTS = read('accounts.json');
 const CAPTURED_SECTIONS = read('sections.json');
 const CAPTURED_SESSIONS = read('sessions.json');
+/**
+ * Five playbacks at once on a throwaway Plex 1.43.6 with synthetic clips, recorded and then redacted
+ * by `redactPlexSessions`: subtitles burned in, picture and sound converted, a direct play, only the
+ * sound converted, and a repackaging with converted subtitles. An unclaimed server names no user.
+ */
+const CAPTURED_CONVERTING = read('sessions-converting.json') as { MediaContainer: { Metadata: Record<string, unknown>[] } };
 const CAPTURED_ONDECK = read('ondeck.json');
 const CAPTURED_HISTORY = read('history.json');
 const CAPTURED_SEARCH = read('search.json');
@@ -211,6 +217,33 @@ describe('PlexAdapter', () => {
                 percentComplete: 22,
                 device: 'Living Room TV'
             });
+        });
+
+        const streams = async (rows: Record<string, unknown>[]) => {
+            const sessions = { MediaContainer: { Metadata: rows.map(row => ({ ...row, User: { id: '1' } })) } };
+            const { adapter } = plex({ '/status/sessions': sessions, '/library/onDeck': EMPTY_MEDIA_CONTAINER });
+            return (await adapter.getPlayback({ id: '1', name: 'Bartus' })).map(e => e.stream);
+        };
+
+        it('says how each running title is delivered', async () => {
+            const converted = (over: Record<string, string>) => ({ container: 'mpegts', ...over });
+            expect(await streams(CAPTURED_CONVERTING.MediaContainer.Metadata)).toEqual([
+                { method: 'transcode', videoCodec: 'h264', audioCodec: 'aac', subtitleCodec: 'srt', transcode: converted({ videoCodec: 'h264', audioCodec: 'mp3' }) },
+                { method: 'transcode', videoCodec: 'h264', audioCodec: 'flac', transcode: converted({ videoCodec: 'h264', audioCodec: 'mp3' }) },
+                { method: 'direct_play', container: 'mp4', videoCodec: 'h264', audioCodec: 'aac' },
+                { method: 'transcode', videoCodec: 'h264', audioCodec: 'flac', transcode: converted({ audioCodec: 'mp3' }) },
+                { method: 'direct_stream', videoCodec: 'h264', audioCodec: 'aac', transcode: converted({}) }
+            ]);
+        });
+
+        it('reads the parts alone before the transcoder has started', async () => {
+            const rows = CAPTURED_CONVERTING.MediaContainer.Metadata.map(({ TranscodeSession: _, ...row }) => row);
+            expect((await streams(rows)).map(s => s?.method)).toEqual(['transcode', 'transcode', 'direct_play', 'transcode', 'direct_stream']);
+        });
+
+        it('reads a session with no decision as a direct play', async () => {
+            const [stream] = await streams((CAPTURED_SESSIONS as typeof CAPTURED_CONVERTING).MediaContainer.Metadata);
+            expect(stream).toEqual({ method: 'direct_play', container: 'mkv', videoCodec: 'hevc', audioCodec: 'eac3', subtitleCodec: 'ass' });
         });
 
         it('excludes other users sessions', async () => {

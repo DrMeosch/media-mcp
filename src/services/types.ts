@@ -1235,7 +1235,7 @@ export const hasCalendar = (a: ServiceAdapter): a is ServiceAdapter & CalendarCa
  * How a running session is being delivered. The codecs are those of the file
  * and of the tracks in use; `transcode` is only what the server changed, so a
  * track it passes through untouched is absent there. `reasons` are the
- * server's own names, such as `VideoCodecNotSupported`.
+ * server's own names, such as `VideoCodecNotSupported`; Plex gives none.
  */
 export type PlaybackStream = {
     method: 'direct_play' | 'direct_stream' | 'transcode';
@@ -1273,7 +1273,7 @@ export type PlaybackEntry = {
     percentComplete?: number;
     lastPlayed?: string;
     device?: string;
-    /** Only on `now_playing` rows, and only where the server names a play method. */
+    /** Only on `now_playing` rows, and only where the server says enough to name a play method. */
     stream?: PlaybackStream;
     /**
      * A film history row's release year, for the play-history store only:

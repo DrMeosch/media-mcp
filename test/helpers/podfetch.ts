@@ -102,7 +102,9 @@ export class FakePodfetch {
         if (c === 'query') return json(this.episodes.filter(e => `${e.name} ${String(e.row.description)}`.toLowerCase().includes(b.toLowerCase())).map(e => e.row));
         if (a === 'podcasts' && b === 'episodes') {
             const e = this.episodes.find(x => x.id === c);
-            const rows = (this.transcripts.get(c) ?? []).map(t => ({ ...TRANSCRIPTS.find(r => r.source === t.source)!, ...t }));
+            // The recorded row of the same status where there is one: a failed job has no language, a parsed one has.
+            const recorded = (t: Transcript) => TRANSCRIPTS.find(r => r.source === t.source && r.status === t.status) ?? TRANSCRIPTS.find(r => r.source === t.source)!;
+            const rows = (this.transcripts.get(c) ?? []).map(t => ({ ...recorded(t), ...t }));
             if (d === 'transcripts') return json(rows);
             if (e === undefined) return missing;
             if (d === 'transcribe') return this.onTranscribe(e) ?? new Response(null, { status: 200 });
