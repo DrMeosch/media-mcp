@@ -31,6 +31,7 @@ beforeEach(() => {
 afterEach(() => {
     detachLogStore();
     vi.useRealTimers();
+    vi.restoreAllMocks();
 });
 
 const index = (over: Record<string, unknown> = {}) => new MeaningIndex('podfetch', { ...EMBEDDINGS, ...over }, gateway.fetch);
@@ -125,6 +126,77 @@ describe('MeaningIndex', () => {
         slow.release();
         expect((await meaning.nearest('e', TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
         expect(passagesSent()).toEqual(TEXTS);
+    });
+
+    /** Lets the fake timers run out the time limit of a call too. */
+    const fakeTime = (): void => {
+        vi.useFakeTimers();
+        vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+            const controller = new AbortController();
+            setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
+            return controller.signal;
+        });
+    };
+    const never = new Promise<undefined>(() => {});
+
+    it('waits more than ten seconds for a question only while the episode is being prepared', async () => {
+        fakeTime();
+        const slow = held();
+        gateway.before = async () => {
+            await slow.promise;
+            return undefined;
+        };
+        const meaning = index();
+        const first = meaning.nearest('e', TEXTS, 'bread', 100_000);
+        await vi.advanceTimersByTimeAsync(11_000);
+        slow.release();
+        expect((await first)?.[0]).toBe(BREAD);
+
+        gateway.before = () => never;
+        const next = meaning.nearest('e', TEXTS, 'bread', 100_000);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(await next).toBeUndefined();
+        expect(logged.join()).toContain('"during":"question"');
+    });
+
+    it('ends a hanging question when the passages fail, and pauses once only', async () => {
+        fakeTime();
+        gateway.before = texts => (texts[0] === 'bread' ? never : json({}, 500));
+        const meaning = index();
+        expect(await meaning.nearest('e', TEXTS, 'bread', 100_000)).toBeUndefined();
+        gateway.before = () => undefined;
+        await vi.advanceTimersByTimeAsync(101_000);
+        expect((await meaning.nearest('e', TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
+        expect(logged.filter(line => line.includes('the embedding service failed'))).toHaveLength(1);
+    });
+
+    it('lets go of a question about an episode added during a call that fails', async () => {
+        const slow = held();
+        gateway.before = async texts => {
+            if (!texts.includes('read')) return undefined;
+            await slow.promise;
+            return json({}, 500);
+        };
+        const meaning = index();
+        meaning.prepare('read', ['read']);
+        const asked = meaning.nearest('asked', TEXTS, 'bread', 60_000);
+        slow.release();
+        expect(await asked).toBeUndefined();
+    });
+
+    it('does not pause for a question that only had too little time', async () => {
+        const meaning = index();
+        await meaning.nearest('e', TEXTS, 'bread', 1000);
+        gateway.before = () => never;
+        expect(await meaning.nearest('e', TEXTS, 'bread', 30)).toBeUndefined();
+        gateway.before = () => undefined;
+        expect((await meaning.nearest('e', TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
+        expect(logged.join()).not.toContain('the embedding service failed');
+    });
+
+    it('prepares the episode even with no time left to wait', async () => {
+        expect(await index().nearest('e', TEXTS, 'bread', 0)).toBeUndefined();
+        await vi.waitFor(() => expect(passagesSent()).toEqual(TEXTS));
     });
 
     it('puts an episode somebody waits for before one that was only read', async () => {

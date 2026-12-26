@@ -35,6 +35,8 @@ export class FakeEmbeddings {
         const { input } = JSON.parse(String(init?.body)) as { input: string[] };
         this.calls.push(input);
         this.keys.push(new Headers(init?.headers).get('authorization'));
-        return (await this.before(input)) ?? json(this.answer(input));
+        const signal = init?.signal;
+        const aborted = new Promise<never>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+        return (await Promise.race([this.before(input), aborted])) ?? json(this.answer(input));
     }) as unknown as typeof fetch;
 }

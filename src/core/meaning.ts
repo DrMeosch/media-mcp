@@ -95,18 +95,34 @@ export class MeaningIndex {
      * episode is ready, so a service that is down costs no waiting.
      */
     async nearest(id: string, texts: readonly string[], question: string, ms: number): Promise<number[] | undefined> {
-        if (this.#closed || this.#isPaused() || ms <= 0 || texts.length === 0) return undefined;
+        if (this.#closed || this.#isPaused() || texts.length === 0) return undefined;
         const episode = this.#episode(id, texts);
+        if (ms <= 0) {
+            this.#start(episode);
+            return undefined;
+        }
         let release = (): void => {};
         let timer: NodeJS.Timeout | undefined;
+        let isDropped = false;
+        let drop = (): void => {};
+        const dropped = new Promise<undefined>(resolve => {
+            drop = () => {
+                isDropped = true;
+                resolve(undefined);
+            };
+        });
         const settled = new Promise<void>(resolve => {
-            release = resolve;
+            release = () => {
+                if (!isReady(episode)) drop();
+                resolve();
+            };
             timer = setTimeout(resolve, ms);
         });
         episode.waiting.add(release);
         try {
             this.#start(episode);
-            const asked = await this.#question(question, Math.min(ms, QUESTION_TIMEOUT_MS));
+            const timeoutMs = isReady(episode) ? Math.min(ms, QUESTION_TIMEOUT_MS) : ms;
+            const asked = await Promise.race([this.#question(question, timeoutMs, () => isDropped), dropped]);
             if (asked === undefined) return undefined;
             if (!isReady(episode)) await settled;
             if (!isReady(episode)) return undefined;
@@ -172,7 +188,7 @@ export class MeaningIndex {
                 episode.vectors.push(...(await this.#passages(episode.texts.slice(at, at + TEXTS_PER_CALL), at === 0)));
             } catch (err) {
                 this.#pause(err, 'passages');
-                for (const [, each] of open) this.#release(each);
+                for (const each of this.#episodes.values()) this.#release(each);
                 // To the end, so that one the model always fails on cannot hold up the others.
                 if (this.#episodes.get(id) === episode) {
                     this.#episodes.delete(id);
@@ -219,11 +235,12 @@ export class MeaningIndex {
         }
     }
 
-    async #question(question: string, timeoutMs: number): Promise<Vector | undefined> {
+    async #question(question: string, timeoutMs: number, isDropped: () => boolean): Promise<Vector | undefined> {
         try {
             return (await this.#embed([`${this.#config.query_prefix ?? ''}${question}`], timeoutMs))[0];
         } catch (err) {
-            this.#pause(err, 'question');
+            const outOfTime = timeoutMs < QUESTION_TIMEOUT_MS && err instanceof ServiceError && err.kind === 'Timeout';
+            if (!isDropped() && !outOfTime) this.#pause(err, 'question');
             return undefined;
         }
     }
