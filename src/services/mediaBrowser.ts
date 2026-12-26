@@ -124,7 +124,7 @@ const ticksToSeconds = (ticks: number | undefined): number | undefined =>
 const PLAY_METHODS: Record<string, PlaybackStream['method']> = { DirectPlay: 'direct_play', DirectStream: 'direct_stream', Transcode: 'transcode' };
 
 /** The fields that hold a value, so an absent one is left out rather than `undefined`. */
-const present = <T extends object>(fields: T): { [K in keyof T]?: Exclude<T[K], undefined> } =>
+export const present = <T extends object>(fields: T): { [K in keyof T]?: Exclude<T[K], undefined> } =>
     Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 
 /**

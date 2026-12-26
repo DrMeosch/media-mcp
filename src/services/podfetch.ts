@@ -4,7 +4,7 @@ import { apiKeyHeader } from '../core/auth.ts';
 import { checkPublicUrl, type Resolve } from '../core/publicAddress.ts';
 import { matchEpisodes } from '../core/episodeMatch.ts';
 import { ServiceError } from '../core/errors.ts';
-import { fencer } from '../core/fence.ts';
+import { bareName, fencer } from '../core/fence.ts';
 import { ServiceHttp } from '../core/http.ts';
 import { needle, searchText } from '../core/titleMatch.ts';
 import type { TranscriptSegment } from '../core/transcript.ts';
@@ -516,11 +516,7 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
     transcriptionDoubts(view: EpisodeView): string[] {
         const doubts: string[] = [];
         if (primaryLanguage(view.language) === undefined) {
-            doubts.push(
-                this.#languages === undefined
-                    ? 'The feed names no usable language, so it is not known before transcribing which one it is.'
-                    : `The feed names no usable language, so it is transcribed as if it were ${this.#languages.join(' or ')}. The text of another language would be wrong.`
-            );
+            doubts.push('The feed names no usable language, so it is not known before transcribing which one it is. A speech service that detects languages finds it by listening.');
         }
         if (this.#maxMinutes !== undefined && view.episode.minutes === undefined) {
             doubts.push(`The feed gives no length. If the file turns out longer than ${this.#maxMinutes} minutes, it is downloaded but not transcribed.`);
@@ -584,14 +580,19 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
         }
     }
 
-    async transcript(id: string): Promise<TranscriptSegment[]> {
-        const { segments } = await this.#http.get<{ segments?: unknown }>(`${API}/podcasts/episodes/${id}/transcript`, { timeoutMs: 30_000 });
+    async transcript(id: string): Promise<{ segments: TranscriptSegment[]; language?: string }> {
+        const { segments, language } = await this.#http.get<{ segments?: unknown; language?: unknown }>(`${API}/podcasts/episodes/${id}/transcript`, { timeoutMs: 30_000 });
         if (!Array.isArray(segments)) throw new ServiceError('UpstreamError', this.id, 'the transcript has no segments');
-        return (segments as RawSegment[]).flatMap(s => {
-            if (typeof s.text !== 'string') return [];
-            const speaker = str(s.speaker);
-            return [{ text: s.text, ...(typeof s.startMs === 'number' ? { startMs: s.startMs } : {}), ...(speaker === undefined ? {} : { speaker }) }];
-        });
+        // A publisher's language comes out of the feed and is read outside a fence.
+        const spoken = bareName(language);
+        return {
+            ...(spoken === undefined ? {} : { language: spoken }),
+            segments: (segments as RawSegment[]).flatMap(s => {
+                if (typeof s.text !== 'string') return [];
+                const speaker = str(s.speaker);
+                return [{ text: s.text, ...(typeof s.startMs === 'number' ? { startMs: s.startMs } : {}), ...(speaker === undefined ? {} : { speaker }) }];
+            })
+        };
     }
 
     // --- subscribing ---

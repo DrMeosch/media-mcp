@@ -24,6 +24,7 @@ const GetTranscriptInput = toolInput({
 const GetTranscriptOutput = z.looseObject({
     state: z.enum(['not_fetched', 'downloaded', 'queued', 'transcribing', 'ready', 'failed', 'refused']),
     reason: z.string().optional(),
+    language: z.string().optional(),
     text: z.string().optional(),
     next_offset: z.number().optional()
 });
@@ -59,7 +60,8 @@ export function registerGetTranscript(server: McpServer, adapters: readonly Serv
                 };
             }
 
-            const all = passagesOf(await adapter.transcript(id));
+            const { segments, language } = await adapter.transcript(id);
+            const all = passagesOf(segments);
             const passages = query === undefined ? all : findPassages(all, query);
             const page = pageOf(passages, offset, PAGE_CHARS - FENCE_ROOM);
             const text = fenceText(page.text, { service: 'podfetch', field: 'transcript' }, PAGE_CHARS);
@@ -76,10 +78,11 @@ export function registerGetTranscript(server: McpServer, adapters: readonly Serv
                         : `Matching ${part} of ${name}.`;
             const more = page.nextOffset === undefined ? '' : `\n\nThere is more: call again with \`offset: ${page.nextOffset}\`.`;
             return {
-                content: [{ type: 'text' as const, text: `${summary}${text === '' ? '' : `\n\n${text}`}${more}` }],
+                content: [{ type: 'text' as const, text: `${summary}${language === undefined ? '' : ` Language: ${language}.`}${text === '' ? '' : `\n\n${text}`}${more}` }],
                 structuredContent: {
                     ...about,
                     ...status,
+                    ...(language === undefined ? {} : { language }),
                     text,
                     offset: page.offset,
                     returned: page.returned,

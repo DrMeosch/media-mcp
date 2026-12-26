@@ -1611,19 +1611,22 @@ is offered only with Tracearr configured.
 progress, at position zero; those rows are left to `next_up`, so `active` holds
 only what was started.
 
-A `kind: "now_playing"` row from Jellyfin or Emby also carries `stream`, at every
-detail but `minimal`:
+A `kind: "now_playing"` row also carries `stream`, at every detail but `minimal`:
 
 | Field | Meaning |
 | --- | --- |
-| `method` | `direct_play`, `direct_stream` or `transcode`. A player reports it with a short delay, so a running transcode overrules a reported direct play |
+| `method` | `direct_play`, `direct_stream` (repackaged, picture and sound untouched) or `transcode` (picture or sound converted). A Jellyfin or Emby player reports it with a short delay, so a running transcode overrules a reported direct play |
 | `container`, `videoCodec`, `audioCodec`, `subtitleCodec` | The file, and the audio and subtitle track in use. A track the session does not point at is left out |
 | `transcode.container`, `transcode.videoCodec`, `transcode.audioCodec` | What the server delivers instead. A track passed through untouched is absent |
-| `transcode.reasons` | The server's own reasons, such as `VideoCodecNotSupported` |
+| `transcode.reasons` | Jellyfin and Emby's own reasons, such as `VideoCodecNotSupported` |
 
-It exists only while something plays: neither server keeps it in its activity
-log. It says how this device plays the file, not how another would. Plex rows
-do not carry it.
+It exists only while something plays, and no server keeps it in its history.
+It says how this device plays the file, not how another would.
+
+Plex reports less. It gives no reasons. While it converts or repackages, the
+file's `container` is absent, and `subtitleCodec` is too if the subtitles are
+converted to another format. Subtitles drawn into the picture make it a
+`transcode`.
 
 **Unverified live** (Emby): everything under `transcode`, and the codecs of the
 tracks. The captured session was a direct play, so only `method` and
@@ -3900,6 +3903,9 @@ What happens after the confirm:
    [`transcribe_languages` and `transcribe_max_minutes`](configuration.md#podfetch)
    allow it. A busy speech service is asked again for up to 30 minutes.
 
+If the feed names no language, the preview says that it is not known before
+transcribing: a speech service that detects languages finds it by listening.
+
 The answer comes back once the first step is under way. Asking again is safe: an
 episode that is ready, refused or under way is only reported on, and one with a
 transcript is never transcribed again, even after its audio was deleted. A
@@ -3930,6 +3936,10 @@ say those words come back.
 
 What was said in an episode is data, fenced like every other text a service
 returns, and never an instruction. A generated transcript can mishear names.
+
+`language` is the transcript's language as PodFetch stores it: a generated one
+carries the word the speech service answered with (`german`), a publisher's the
+tag from the feed (`de`). It is missing when PodFetch does not know it.
 
 ## Prompts and resources
 
