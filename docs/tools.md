@@ -372,6 +372,11 @@ most twenty films and series, and `total` is how many the answer held. Result
 `_meta` is not model context, and the text answer and `structuredContent` are
 unchanged by it.
 
+A host opens the view because the tool names it, before the answer is known. An
+answer without a film or series (a podcast, music, a book, an error) draws
+nothing and reports a height of 0. A host that enforces a minimum height still
+leaves that much blank space.
+
 A card's `status` (`downloaded`, `monitored`, `downloading`, `unmonitored`,
 `absent`) comes from `monitored`, the files on disk and the *arr queue. Text in
 it stays fenced, and its image URLs are only ever TMDB's or TheTVDB's.
@@ -3877,9 +3882,10 @@ three calls lead to:
   `podcast.match.certain` is true only for the newest episode, for a title given
   in full, and for a number that one title alone carries (37 is not 137), at its
   start and set off from the rest (`#37 - …`, `Episode 37: …`, `37 | …`), in a
-  title that names no season (`S02E37` is not certain for 37). Otherwise it lists
-  the candidates with their dates and says why it is not certain, so the user can
-  be asked.
+  title that names no season: `S02E37`, or the word season, Staffel, series or
+  miniseries, even without a number, makes it uncertain. Otherwise it lists the
+  candidates with their dates and says why it is not certain, so the user can be
+  asked.
 
 Every episode row carries its date, its length, whether the audio is there and
 where its transcript stands. The same `id` works in `get_transcript`, and after a

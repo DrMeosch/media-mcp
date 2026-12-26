@@ -100,6 +100,28 @@ describe('the card view itself', () => {
         expect(script).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
     });
 
+    it('draws nothing and asks for no height when the answer has no card', () => {
+        const root = { textContent: 'Waiting', children: [] as unknown[], appendChild: (c: unknown) => root.children.push(c) };
+        const sent: { method?: string; params?: unknown }[] = [];
+        const window = {
+            parent: { postMessage: (m: { method?: string }) => sent.push(m) },
+            addEventListener: () => {},
+            arrMcpCards: undefined as { render(result: unknown): void } | undefined
+        };
+        const document = {
+            getElementById: () => root,
+            createElement: () => ({}),
+            documentElement: { getBoundingClientRect: () => ({ height: 0 }) }
+        };
+        new Function('window', 'document', 'requestAnimationFrame', script)(window, document, (run: () => void) => run());
+
+        for (const result of [{ content: [] }, { isError: true, content: [] }]) window.arrMcpCards!.render(result);
+
+        expect(root.textContent).toBe('');
+        expect(root.children).toEqual([]);
+        expect(sent.filter(m => m.method === 'ui/notifications/size-changed').map(m => m.params)).toEqual([{ height: 0 }]);
+    });
+
     it('follows the host theme, or the system one without it', () => {
         expect(CARD_VIEW_HTML).toContain('prefers-color-scheme: dark');
         expect(CARD_VIEW_HTML).toContain('var(--color-background-primary');
