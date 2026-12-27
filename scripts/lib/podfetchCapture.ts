@@ -7,7 +7,9 @@
  * the show notes. Every address is replaced whole. The stand-ins still carry a
  * query with a key in it, so a test can show that neither gets out.
  */
-import type { ServiceHttp } from '../../src/core/http.ts';
+import type { ConfigByService } from '../../src/config/schema.ts';
+import { apiKeyHeader, noAuth } from '../../src/core/auth.ts';
+import { ServiceHttp } from '../../src/core/http.ts';
 import { isRow, type Row } from './redact.ts';
 
 const API = '/api/v1';
@@ -66,4 +68,14 @@ export async function podfetchTranscripts(http: ServiceHttp, captured: Map<strin
         }
     }
     return found.size === 0 ? undefined : { path: `${API}/podcasts/episodes/{id}/transcripts`, body: [...found.values()] };
+}
+
+/** Two made-up sentences, answered by the embedding service of the `embeddings` setting. Skipped without one. */
+export async function podfetchEmbeddings(_http: unknown, _captured: unknown, config: unknown): Promise<{ path: string; body: unknown } | undefined> {
+    const { embeddings } = config as ConfigByService['podfetch'];
+    if (embeddings === undefined) return undefined;
+    const auth = embeddings.api_key === undefined ? noAuth : apiKeyHeader('Authorization', `Bearer ${embeddings.api_key}`);
+    const http = new ServiceHttp('embeddings', { url: embeddings.url, timeout_ms: 60_000, permissions: { safe_write: false, destructive: false } }, auth);
+    const path = '/embeddings';
+    return { path, body: await http.post(path, { model: embeddings.model, input: ['The ship left the harbour at night.', 'Bread needs time to rise.'] }) };
 }

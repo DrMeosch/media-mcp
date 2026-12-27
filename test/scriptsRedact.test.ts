@@ -341,6 +341,17 @@ describe('hostsOf', () => {
     });
 });
 
+describe('the embedding service inside a PodFetch block', () => {
+    it('has its host and its key redacted like a service of its own', () => {
+        const config = ConfigSchema.parse({
+            auth: { bearer_token: TOKEN, password_hash: 'scrypt$00$11' },
+            services: { podfetch: { url: 'http://192.168.1.40:8000', api_key: 'podkey', embeddings: { url: 'http://192.168.1.41:4000/v1', model: 'm', api_key: 'embkey' } } }
+        });
+        expect(secretsOf(config)).toEqual(['podkey', 'embkey']);
+        expect(hostsOf(config)).toEqual(expect.arrayContaining(['192.168.1.40:8000', '192.168.1.41:4000']));
+    });
+});
+
 describe('secretsOf', () => {
     it('collects the api_key of every instance of a multi-instance service', () => {
         expect(secretsOf(multiInstanceConfig())).toEqual(expect.arrayContaining(['hdkey', 'fourkkey']));

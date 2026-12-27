@@ -34,6 +34,8 @@ export interface ServiceAdapter {
     /** Drop any cached whole-library read. Internal cache plumbing rather than
      *  a tool capability, so an optional method rather than a `has*` guard. */
     invalidateLibrary?(): void;
+    /** A config reload replaces this adapter with `next`, or drops it. Hands over or stops what outlives a call. */
+    replacedBy?(next: ServiceAdapter | undefined): void;
 }
 
 /** `service` is on every row because get_stack_health merges up to nine services

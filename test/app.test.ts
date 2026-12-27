@@ -10,6 +10,7 @@ import { Runtime } from '../src/core/runtime.ts';
 import { hashPassword } from '../src/core/session.ts';
 import { EmbyAdapter } from '../src/services/emby.ts';
 import { JellyfinAdapter } from '../src/services/jellyfin.ts';
+import { PodfetchAdapter } from '../src/services/podfetch.ts';
 import { TracearrAdapter } from '../src/services/tracearr.ts';
 import { LidarrAdapter } from '../src/services/lidarr.ts';
 import { PlexAdapter } from '../src/services/plex.ts';
@@ -529,7 +530,7 @@ describe('the advertised tool surface', () => {
     /**
      * The whole of `tools/list`, schemas included: what every session pays
      * before its first call. 113,867 bytes when this was set (130,045 before
-     * the write output schema and the shared parameter text were cut), 119,486
+     * the write output schema and the shared parameter text were cut), 119,584
      * with PodFetch and its two tools; raising it is a decision, as above.
      */
     const SURFACE_BYTES_CAP = 120_500;
@@ -543,6 +544,19 @@ describe('the advertised tool surface', () => {
         const tools = await listToolsOf(appWith(config, [tracearr]));
         expect(tools.find(t => t.name === 'get_playback')?.inputSchema?.properties).toHaveProperty('since');
         expect(Buffer.byteLength(JSON.stringify(tools))).toBeLessThanOrEqual(SURFACE_BYTES_CAP);
+    });
+
+    it('says that a transcript takes a question only with an embedding service, under both caps', async () => {
+        const podfetch = { url: 'http://192.0.2.10:8000', api_key: 'k', timeout_ms: 5000, permissions: { safe_write: false, destructive: false } };
+        const listed = async (over: object) => {
+            const tools = await listToolsOf(appWith(config, [new PodfetchAdapter({ ...podfetch, ...over })]));
+            const query = tools.find(t => t.name === 'get_transcript')?.inputSchema?.properties?.query as { description?: string };
+            return { query: query.description, bytes: Buffer.byteLength(JSON.stringify(tools)) };
+        };
+        const on = await listed({ embeddings: { url: 'http://192.0.2.11:4000/v1', model: 'm' } });
+        expect(on.query).toMatch(/question in any language/);
+        expect(on.bytes).toBeLessThanOrEqual(SURFACE_BYTES_CAP);
+        expect((await listed({})).query).not.toMatch(/question/);
     });
 
     it('adds household_played to get_library only with Tracearr and other users allowed, under both caps', async () => {

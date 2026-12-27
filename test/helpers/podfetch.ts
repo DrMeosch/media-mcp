@@ -148,10 +148,12 @@ export const podfetchConfig = (over: Record<string, unknown> = {}) =>
 type Result = { content: { type: 'text'; text: string }[]; structuredContent: Record<string, unknown> & { confirm_token?: string } };
 
 /** The five tools podcasts go through, called as a client would, against one PodFetch. */
-export function podfetchTools(server: FakePodfetch, over: Record<string, unknown> = {}, timing: FetchTiming = FAST) {
+export function podfetchTools(server: FakePodfetch, over: Record<string, unknown> = {}, timing: FetchTiming = FAST, embeddings?: typeof fetch) {
     const config = podfetchConfig(over);
     const resolve = async (host: string): Promise<string[]> => (host === 'inside.example.org' ? ['10.0.0.5'] : ['93.184.216.34']);
-    const adapter = new PodfetchAdapter(config, server.fetch, { timing, resolve });
+    const fetchImpl = ((input: string, init?: RequestInit) =>
+        embeddings !== undefined && new URL(input).pathname.endsWith('/embeddings') ? embeddings(input, init) : server.fetch(input, init)) as typeof fetch;
+    const adapter = new PodfetchAdapter(config, fetchImpl, { timing, resolve });
     const adapters = [adapter];
     const tools = new Map<string, (args: Record<string, unknown>) => Promise<Result>>();
     const mcp = {

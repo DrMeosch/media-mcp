@@ -48,7 +48,7 @@ import {
 } from './lib/lidarrCapture.ts';
 import { anonymiseDispatcharr } from './lib/dispatcharrCapture.ts';
 import { anonymiseGrimmory } from './lib/grimmoryCapture.ts';
-import { anonymisePodfetch, anonymisePodfetchDirectory, anonymisePodfetchTranscript, firstRows, podfetchTranscripts } from './lib/podfetchCapture.ts';
+import { anonymisePodfetch, anonymisePodfetchDirectory, anonymisePodfetchTranscript, firstRows, podfetchEmbeddings, podfetchTranscripts } from './lib/podfetchCapture.ts';
 import { anonymiseShelfmarkConfig, anonymiseShelfmarkHistory, anonymiseShelfmarkReleases, anonymiseShelfmarkSearch, anonymiseShelfmarkSnapshot, anonymiseShelfmarkStatus } from './lib/shelfmarkCapture.ts';
 import {
     anonymiseArrLog,
@@ -114,7 +114,7 @@ type Endpoint = {
      * this is set, and it returns undefined to skip the endpoint the same
      * way an undefined `path` does.
      */
-    fetch?: (http: ServiceHttp, captured: Map<string, unknown>) => Promise<{ path: string; body: unknown } | undefined>;
+    fetch?: (http: ServiceHttp, captured: Map<string, unknown>, config: unknown) => Promise<{ path: string; body: unknown } | undefined>;
 };
 
 /** First numeric `id` in an array-shaped fixture. */
@@ -1707,7 +1707,9 @@ const ENDPOINTS: Record<ServiceId, Endpoint[]> = {
                 return typeof id === 'string' ? `/api/v1/podcasts/episodes/${id}/transcript` : undefined;
             },
             anonymise: anonymisePodfetchTranscript
-        }
+        },
+        // From the embedding service in PodFetch's `embeddings` block, not from PodFetch.
+        { name: 'embeddings', fetch: podfetchEmbeddings }
     ]
 };
 
@@ -2040,7 +2042,7 @@ for (const instance of listInstances(config)) {
         try {
             let raw: unknown;
             if (endpoint.fetch !== undefined) {
-                const result = await endpoint.fetch(http, soFar);
+                const result = await endpoint.fetch(http, soFar, service);
                 if (result === undefined) {
                     console.warn(`skipped  ${id}/${endpoint.name}: needs an id from an endpoint that did not capture`);
                     skipped += 1;

@@ -54,7 +54,13 @@ const SERVICE_FIELDS: Record<string, { read: string[]; write: string[] }> = {
     password: { read: ['passwordSet'], write: ['password'] },
     allow_metadata_repair: { read: ['allowMetadataRepair'], write: ['allowMetadataRepair'] },
     transcribe_languages: { read: ['transcribeLanguages'], write: ['transcribeLanguages'] },
-    transcribe_max_minutes: { read: ['transcribeMaxMinutes'], write: ['transcribeMaxMinutes'] }
+    transcribe_max_minutes: { read: ['transcribeMaxMinutes'], write: ['transcribeMaxMinutes'] },
+    // Set once, in config.yaml only: where transcripts are sent is not a management key's to change.
+    // Its url and api_key share their names with the service's own.
+    embeddings: { read: [], write: [] },
+    model: { read: [], write: [] },
+    query_prefix: { read: [], write: [] },
+    passage_prefix: { read: [], write: [] }
 };
 
 type Def = { type: string; shape?: Record<string, unknown>; innerType?: unknown; element?: unknown; in?: unknown; out?: unknown; options?: unknown[] };

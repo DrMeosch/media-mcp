@@ -66,6 +66,11 @@ describe('findPassages', () => {
         expect(findPassages(passages, 'submarine')).toEqual([]);
     });
 
+    it('adds the passages closest in meaning to all word hits, once each and in order', () => {
+        expect(findPassages(passages, 'red LIGHTHOUSE', [3, 0])).toEqual([passages[0], passages[1], passages[3]]);
+        expect(findPassages(passages, '?!', [2])).toEqual([passages[2]]);
+    });
+
     it('finds a word where it starts, not inside another', () => {
         const talk = ['[0:00:00] He said wait again', '[0:00:20] about AI and', '[0:00:40] its lighthouses.'];
         expect(findPassages(talk, 'AI')).toEqual([talk[1]]);

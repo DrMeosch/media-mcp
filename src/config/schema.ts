@@ -172,8 +172,8 @@ const NAME_IN_BLOCK = '`name` only goes on an instance in a list: write this ser
  * `name` in a single block is the list form's key written in the block form,
  * so that one key is answered with where it goes rather than "Unrecognized
  * key". Any other unknown key beside it is still named, in zod's words. A list
- * entry takes `name`, and no field of a block is an object that refuses an
- * unknown key, so an unknown `name` is always the block's own.
+ * entry takes `name`, so only the block itself, at the empty path, can mean that;
+ * an unknown `name` further down belongs to a block inside it (`embeddings`).
  */
 const listOrBlock = <B extends z.ZodType, L extends z.ZodType>(block: B, list: L) =>
     z
@@ -182,7 +182,7 @@ const listOrBlock = <B extends z.ZodType, L extends z.ZodType>(block: B, list: L
             const result = (Array.isArray(value) ? list : block).safeParse(value);
             if (result.success) return;
             for (const issue of result.error.issues) {
-                if (issue.code !== 'unrecognized_keys' || !issue.keys.includes('name')) {
+                if (issue.code !== 'unrecognized_keys' || issue.path.length > 0 || !issue.keys.includes('name')) {
                     ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path });
                     continue;
                 }
@@ -255,18 +255,6 @@ const PasswordServiceSchema = z.strictObject({
     password: z.string().min(1)
 });
 type PasswordServiceConfig = z.infer<typeof PasswordServiceSchema>;
-
-/** A language tag as a feed gives it: `en`, `en-US`. */
-const LanguageSchema = z.string().trim().regex(/^[a-z]{2,3}(-[a-z0-9]+)*$/i, 'must be a language code such as en');
-
-/** Left out, neither setting limits anything: PodFetch's speech service then gets every episode asked for. */
-const PodfetchServiceSchema = z.strictObject({
-    ...BaseServiceShape,
-    ...ApiKeyShape,
-    transcribe_languages: z.array(LanguageSchema).min(1).optional(),
-    transcribe_max_minutes: z.number().int().positive().max(100_000).optional()
-});
-type PodfetchServiceConfig = z.infer<typeof PodfetchServiceSchema>;
 
 export type AnyServiceConfig = KeyedServiceConfig | MultiUserServiceConfig | PlexServiceConfig | CredentialServiceConfig;
 
@@ -377,6 +365,34 @@ const withSecretSources = <B extends z.ZodObject>(block: B) => {
     };
     return { parsing, rule };
 };
+
+/** A language tag as a feed gives it: `en`, `en-US`. */
+const LanguageSchema = z.string().trim().regex(/^[a-z]{2,3}(-[a-z0-9]+)*$/i, 'must be a language code such as en');
+
+/**
+ * An OpenAI-compatible embedding service, for asking a transcript by meaning.
+ * `url` is its base, the part before `/embeddings`. The prefixes are what some
+ * models expect in front of a question and of a passage.
+ */
+const EmbeddingsSchema = z.strictObject({
+    url: UrlSchema,
+    model: z.string().min(1),
+    api_key: ApiKeyShape.api_key.optional(),
+    query_prefix: z.string().optional(),
+    passage_prefix: z.string().optional()
+});
+export type EmbeddingsConfig = z.infer<typeof EmbeddingsSchema>;
+const embeddings = withSecretSources(EmbeddingsSchema);
+
+/** Left out, neither `transcribe_` setting limits anything: PodFetch's speech service then gets every episode asked for. */
+const PodfetchServiceSchema = z.strictObject({
+    ...BaseServiceShape,
+    ...ApiKeyShape,
+    transcribe_languages: z.array(LanguageSchema).min(1).optional(),
+    transcribe_max_minutes: z.number().int().positive().max(100_000).optional(),
+    embeddings: embeddings.parsing.superRefine(embeddings.rule).optional()
+});
+type PodfetchServiceConfig = z.infer<typeof PodfetchServiceSchema>;
 
 const traitsOf = (block: z.ZodObject, multiInstance: boolean, readOnly: boolean): ServiceTraits => {
     const fields = Object.entries(block.shape) as [string, z.ZodType][];
