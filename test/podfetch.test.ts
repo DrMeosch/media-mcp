@@ -94,6 +94,7 @@ describe('search_media in what podcasts say', () => {
     type Answer = {
         items: { id: string; title: string; podcast?: string; date?: string; passages: { time?: string; text: string }[] }[];
         total: number;
+        truncated: boolean;
         note?: string;
         degraded: string[];
         searched_by: string;
