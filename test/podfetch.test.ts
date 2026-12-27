@@ -207,7 +207,7 @@ describe('search_media in what podcasts say', () => {
         const { server, sea, say } = setUp();
         const e = server.episode(sea, 'Harbours');
         // The odd lengths put both cuts in the middle of a two-unit character.
-        server.says(e, `开 ${'𠀋'.repeat(400)}海Shackleton海${'𠀋'.repeat(400)} 完`);
+        server.says(e, `开 ${'𠀋'.repeat(400)}，Shackleton， 海${'𠀋'.repeat(400)} 完`);
         const { text } = (await say('shackleton')).items[0]!.passages[0]!;
         expect(text).toContain('Shackleton');
         expect(text.length).toBeGreaterThan(600);
