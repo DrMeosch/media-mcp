@@ -291,6 +291,16 @@ describe('the tool list', () => {
         expect((await listed({ radarr: svc(7878), podfetch: svc(8000) })).sort()).toEqual(['fetch_episode', 'get_transcript']);
     });
 
+    it('offers the search in transcripts only with PodFetch', async () => {
+        const search = async (services: Record<string, unknown>) => {
+            const tool = (await listTools(services)).find(t => t.name === 'search_media')!;
+            const { source, podcast } = (tool.inputSchema as { properties: Record<string, { enum?: string[] }> }).properties;
+            return { sources: source!.enum, podcast: podcast !== undefined, told: JSON.stringify(tool).includes('transcripts') };
+        };
+        expect(await search({ radarr: svc(7878) })).toEqual({ sources: ['library', 'discover', 'indexers'], podcast: false, told: false });
+        expect(await search({ radarr: svc(7878), podfetch: svc(8000) })).toEqual({ sources: ['library', 'discover', 'indexers', 'transcripts'], podcast: true, told: true });
+    });
+
     it('hides a write tool none of whose services is configured, without hide_unusable', () => {
         expect(Object.keys(mixed(on('radarr'))).sort()).toEqual(['get_queue', 'get_subtitles']);
     });

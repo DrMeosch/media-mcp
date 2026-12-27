@@ -530,8 +530,8 @@ describe('the advertised tool surface', () => {
     /**
      * The whole of `tools/list`, schemas included: what every session pays
      * before its first call. 113,867 bytes when this was set (130,045 before
-     * the write output schema and the shared parameter text were cut), 119,584
-     * with PodFetch and its two tools; raising it is a decision, as above.
+     * the write output schema and the shared parameter text were cut), 119,873
+     * with PodFetch, its two tools and its search; raising it is a decision, as above.
      */
     const SURFACE_BYTES_CAP = 120_500;
 

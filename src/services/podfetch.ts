@@ -8,7 +8,7 @@ import { bareName, fencer } from '../core/fence.ts';
 import { ServiceHttp } from '../core/http.ts';
 import { MeaningIndex } from '../core/meaning.ts';
 import { needle, searchText } from '../core/titleMatch.ts';
-import type { TranscriptSegment } from '../core/transcript.ts';
+import { timeMark, type TranscriptSegment } from '../core/transcript.ts';
 import type { SearchKind } from '../tools/mediaKind.ts';
 import { FETCH_TIMING, FetchRun, isFinal, sleep, type EpisodeFacts, type EpisodeStatus, type FetchTiming } from './podfetchFetch.ts';
 import {
@@ -16,6 +16,7 @@ import {
     type ConnectionDiagnosis,
     type MediaDetailCapable,
     type MediaDetails,
+    type Passage,
     type PodcastEpisode,
     type SearchCapable,
     type SearchHit,
@@ -36,6 +37,12 @@ const SUBSCRIBE_TIMEOUT_MS = 90_000;
 /** PodFetch reads an iTunes id into 32 bits. */
 const MAX_ITUNES_ID = 2 ** 31 - 1;
 const LIST_DESCRIPTION_CHARS = 400;
+/** PodFetch answers a transcript search with 60 pieces of speech a page, so a common word fills a page with few episodes. */
+const MAX_SEARCH_PAGES = 20;
+const PASSAGES_PER_EPISODE = 3;
+/** Some publishers' transcripts have a whole paragraph as one piece. */
+const PASSAGE_CHARS = 600;
+const COUNT_KEPT_MS = 5 * 60_000;
 
 const REMEDY_AUTH =
     'Set api_key to the key on the profile page of a PodFetch user with the role admin or uploader. PodFetch also takes one from its API_KEY environment variable.';
@@ -63,6 +70,8 @@ type RawEpisode = {
 };
 type RawTranscript = { source?: unknown; status?: unknown; error?: unknown };
 type RawSegment = { startMs?: unknown; speaker?: unknown; text?: unknown };
+type RawSpoken = { episode?: unknown; hits?: unknown };
+type RawSpokenHit = { transcriptId?: unknown; startMs?: unknown; snippet?: unknown };
 type RawFound = { collectionId?: unknown; collectionName?: unknown; artistName?: unknown; trackCount?: unknown; releaseDate?: unknown };
 
 /**
@@ -93,6 +102,20 @@ const plain = (html: string): string => html.replace(/<[^>]*>/g, ' ').replace(AN
 const minutesOf = (seconds: number): number => Math.ceil(seconds / 60);
 const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max).replace(/\s+\S*$/, '')}...`);
 const fence = fencer('podfetch');
+
+/** The words around the first match, which PodFetch puts in `<b>`. */
+function aroundMatch(snippet: string): string {
+    const text = snippet.replace(/\s+/g, ' ').trim();
+    const at = text.indexOf('<b>');
+    const bare = text.replace(/<\/?b>/g, '');
+    if (bare.length <= PASSAGE_CHARS) return bare;
+    const from = Math.max(0, Math.min(at - PASSAGE_CHARS / 2, bare.length - PASSAGE_CHARS));
+    // Half of a character that takes two goes.
+    const part = bare.slice(from, from + PASSAGE_CHARS).replace(/^\p{Cs}|\p{Cs}$/gu, '');
+    // Only a space near an edge ends a partial word: text with few spaces would lose the match.
+    const head = from === 0 ? part : `...${part.replace(/^\S{0,30}\s/, '')}`;
+    return from + PASSAGE_CHARS >= bare.length ? head : `${head.replace(/\s\S{0,30}$/, '')}...`;
+}
 
 function showOf(raw: RawPodcast): Show | undefined {
     const id = str(raw.id);
@@ -168,6 +191,8 @@ async function eachOf<T, R>(items: readonly T[], work: (item: T) => Promise<R>):
 }
 
 export type EpisodeView = { episode: PodcastEpisode; podcast: string; language?: string; status: EpisodeStatus };
+/** `complete` is false when there may be more episodes than `hits`. */
+type TranscriptHits = { hits: SearchHit[]; complete: boolean };
 type Subscription = { externalId: string; title?: string; existing?: { id: string; title: string } };
 
 /**
@@ -192,6 +217,7 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
     readonly #found = new Map<string, string>();
     readonly #embeddings: EmbeddingsConfig | undefined;
     #meaning: MeaningIndex | undefined;
+    #counted: { at: number; count: Promise<number> } | undefined;
 
     constructor(config: ConfigByService['podfetch'], fetchImpl: typeof fetch = fetch, opts: { timing?: FetchTiming; resolve?: Resolve } = {}) {
         this.instance = config.name;
@@ -291,23 +317,24 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
                     ...(s.author === undefined ? {} : { artist: fence(s.author, 'author') })
                 })
             ),
-            ...episodes.map((e): SearchHit => {
-                const show = byId.get(e.podcastId);
-                const { id, title, date, minutes, audio } = this.#view(e);
-                return {
-                    service: this.id,
-                    source: 'library',
-                    kind: 'episode',
-                    id,
-                    title,
-                    ids: {},
-                    hasFile: audio,
-                    ...(show === undefined ? {} : { podcast: fence(show.title, 'title') }),
-                    ...(date === undefined ? {} : { date }),
-                    ...(minutes === undefined ? {} : { minutes })
-                };
-            })
+            ...episodes.map(e => this.#episodeHit(e, 'library', byId.get(e.podcastId)))
         ];
+    }
+
+    #episodeHit(e: Episode, source: SearchHit['source'], show: Show | undefined): SearchHit {
+        const { id, title, date, minutes, audio } = this.#view(e);
+        return {
+            service: this.id,
+            source,
+            kind: 'episode',
+            id,
+            title,
+            ids: {},
+            hasFile: audio,
+            ...(show === undefined ? {} : { podcast: fence(show.title, 'title') }),
+            ...(date === undefined ? {} : { date }),
+            ...(minutes === undefined ? {} : { minutes })
+        };
     }
 
     async #episodesWith(words: string): Promise<Episode[]> {
@@ -322,6 +349,69 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
             const { status } = await this.episode(hit.id);
             return { ...hit, transcript: status };
         });
+    }
+
+    /**
+     * The episodes whose transcript says all of `words` in one piece of speech,
+     * best first, read until `atLeast` are found. Undefined when `podcastId` is
+     * no show of this PodFetch.
+     */
+    async searchTranscripts(words: string, atLeast: number, podcastId?: string): Promise<TranscriptHits | undefined> {
+        const shows = new Map((await this.#shows()).map(s => [s.id, s]));
+        if (podcastId !== undefined && !shows.has(podcastId)) return undefined;
+        const found = new Map<string, { episode: Episode; transcriptId: unknown; passages: Passage[] }>();
+        let complete = false;
+        for (let page = 0; page < MAX_SEARCH_PAGES && found.size < atLeast; page += 1) {
+            const query = new URLSearchParams({ q: words, page: String(page), ...(podcastId === undefined ? {} : { podcastId }) });
+            const rows = await this.#http.getArray<RawSpoken>(`${API}/transcripts/search?${query.toString()}`);
+            if (rows.length === 0) {
+                complete = true;
+                break;
+            }
+            for (const row of rows) {
+                const [episode] = this.#learn(row.episode ?? {});
+                if (episode === undefined || !Array.isArray(row.hits)) continue;
+                for (const hit of row.hits as RawSpokenHit[]) {
+                    if (typeof hit.snippet !== 'string') continue;
+                    const entry = found.get(episode.id) ?? { episode, transcriptId: hit.transcriptId, passages: [] };
+                    found.set(episode.id, entry);
+                    // An episode can have the publisher's transcript and a generated one, which say the same twice.
+                    if (entry.passages.length >= PASSAGES_PER_EPISODE || entry.transcriptId !== hit.transcriptId) continue;
+                    entry.passages.push({
+                        ...(typeof hit.startMs === 'number' ? { time: timeMark(hit.startMs) } : {}),
+                        text: fence(aroundMatch(hit.snippet), 'transcript')
+                    });
+                }
+            }
+        }
+        const hits = [...found.values()].map(({ episode, passages }): SearchHit => {
+            const show = shows.get(episode.podcastId);
+            return { ...this.#episodeHit(episode, 'transcripts', show), transcript: { state: 'ready' }, passages };
+        });
+        return { hits, complete };
+    }
+
+    /** How many episodes have a transcript. PodFetch lists them nowhere, so this reads the state of every episode. */
+    transcriptCount(): Promise<number> {
+        if (this.#counted === undefined || Date.now() - this.#counted.at > COUNT_KEPT_MS) {
+            const count = this.#countTranscripts();
+            const counted = { at: Date.now(), count };
+            this.#counted = counted;
+            count.catch(() => {
+                if (this.#counted === counted) this.#counted = undefined;
+            });
+        }
+        return this.#counted.count;
+    }
+
+    async #countTranscripts(): Promise<number> {
+        let count = 0;
+        for (const show of await this.#shows()) {
+            const { episodes } = await this.#episodes(show.id, Infinity);
+            const parsed = await eachOf(episodes, async e => (await this.#transcripts(e.id)).some(t => t.status === 'parsed'));
+            count += parsed.filter(Boolean).length;
+        }
+        return count;
     }
 
     // --- details ---
@@ -474,8 +564,12 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
         }
     }
 
+    #transcripts(episodeId: string): Promise<RawTranscript[]> {
+        return this.#http.getArray<RawTranscript>(`${API}/podcasts/episodes/${episodeId}/transcripts`);
+    }
+
     async #facts(episode: Episode, show: Show): Promise<EpisodeFacts & { source?: 'feed' | 'generated' }> {
-        const rows = await this.#http.getArray<RawTranscript>(`${API}/podcasts/episodes/${episode.id}/transcripts`);
+        const rows = await this.#transcripts(episode.id);
         const has = (source: string, ...statuses: string[]): boolean => rows.some(r => r.source === source && statuses.includes(String(r.status)));
         const failed = rows.find(r => r.source === 'generated' && r.status === 'failed');
         const source = has('feed', 'parsed') ? 'feed' : has('generated', 'parsed') ? 'generated' : undefined;
