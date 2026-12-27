@@ -12,7 +12,7 @@ import { VectorStore } from './vectorStore.ts';
 /**
  * Few enough that a question asked meanwhile soon gets its turn at the model,
  * and that a slow machine answers before a proxy in between gives up on it.
- * Twice as many would save about a tenth of the time.
+ * Twice as many would hardly be faster: the time goes into the passages, not into the calls.
  */
 const TEXTS_PER_CALL = 8;
 const PASSAGES_TIMEOUT_MS = 60_000;
@@ -269,6 +269,15 @@ export class MeaningIndex {
         if (checked === undefined || ids.length === 0) return undefined;
         const asked = await this.#question(question, checked.numbers, QUESTION_TIMEOUT_MS);
         if (asked === undefined) return undefined;
+        try {
+            return await this.#compare(asked, ids, checked.version);
+        } catch (err) {
+            if (!this.#closed) logger.warn({ service: this.#id, err }, 'the index of the transcripts cannot be used');
+            return undefined;
+        }
+    }
+
+    async #compare(asked: Vector, ids: readonly string[], version: string): Promise<Closest[] | undefined> {
         const found: (Closest & { score: number })[] = [];
         let turnEnds = Date.now() + TURN_MS;
         for (const id of ids) {
@@ -277,12 +286,15 @@ export class MeaningIndex {
                 turnEnds = Date.now() + TURN_MS;
             }
             if (this.#closed) return undefined;
-            const stored = this.#quietly(() => this.#store.episode(this.#service, id));
+            const stored = this.#store.episode(this.#service, id);
             const best = stored === undefined ? [] : ranked(asked, stored.vectors).slice(0, NEAREST_PER_EPISODE);
             if (best[0] !== undefined) found.push({ id, score: best[0].score, at: best.map(({ at }) => at) });
         }
         // Another model may have taken over while this was comparing.
-        if (this.#quietly(() => this.#store.model(this.#service))?.version !== checked.version) return undefined;
+        if (this.#store.model(this.#service)?.version !== version) {
+            this.#checked = undefined;
+            return undefined;
+        }
         return found.sort((a, b) => b.score - a.score).map(({ id, at }) => ({ id, at }));
     }
 

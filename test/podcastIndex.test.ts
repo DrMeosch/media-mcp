@@ -315,6 +315,30 @@ describe('search_media by meaning', () => {
         expect(logged.join()).not.toContain('secret words');
     });
 
+    it('answers by words when the index cannot be read, and says it once', async () => {
+        const e = episode('Under water', [SEA]);
+        episode('Early', [BREAD]);
+        server.says(e, SEA);
+        const { update, find, store } = started();
+        await update();
+        store.episode = () => {
+            throw new Error('disk I/O error');
+        };
+        expect(await find('submarine')).toMatchObject({ searched_by: 'words', total: 1 });
+        expect(logged.filter(line => line.includes('cannot be used'))).toHaveLength(1);
+    });
+
+    it('checks the model again after another process changed it', async () => {
+        const e = episode('Under water', [SEA]);
+        const { update, find, store } = started();
+        await update();
+        const rows = store.episode('podfetch', e.id)!;
+        const { model, probe } = store.model('podfetch')!;
+        store.save('podfetch', store.reset('podfetch', model, probe), rows);
+        expect((await find(QUESTION)).searched_by).toBe('words');
+        expect((await find(QUESTION)).searched_by).toBe('words_and_meaning');
+    });
+
     it('searches words beside what is not prepared yet, and lets the question go first', async () => {
         const [ready, waits] = [episode('Ready', [TALK]), episode('Waits', [SEA])];
         server.says(waits, SEA);
