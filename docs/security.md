@@ -227,7 +227,8 @@ an address a caller gave it.
 One of those addresses is not a media service: PodFetch's
 [`embeddings.url`](configuration.md#asking-a-transcript-by-meaning), off until you
 set it. It receives the text of every podcast transcript in PodFetch, read or not,
-and every question asked about them, and nothing else. No log line holds either.
+every question asked about them, a fixed sentence that checks the model, and
+nothing else. No log line holds a transcript or a question.
 What it answers is kept in `transcripts.db` in the config directory, readable by
 the owner of the file only. There is no transcript text in it, but such numbers
 give away part of what a text says: protect the file like the transcripts.
