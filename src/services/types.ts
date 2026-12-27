@@ -1485,9 +1485,13 @@ export const hasMediaDetails = (a: ServiceAdapter): a is ServiceAdapter & MediaD
 
 export type SearchSource = 'library' | 'discover' | 'indexers';
 
+/** What was said in an episode, fenced. `time` is missing when the transcript has none. */
+export type Passage = { time?: string; text: string };
+
 export type SearchHit = {
     service: string;
-    source: SearchSource;
+    /** `transcripts` is PodFetch's search in what was said, which no other service is asked for. */
+    source: SearchSource | 'transcripts';
     /** `artist` and `album` are Lidarr's, `podcast` and `episode` PodFetch's. */
     kind: 'movie' | 'series' | 'item' | 'release' | 'artist' | 'album' | 'book' | 'podcast' | 'episode';
     id: string;
@@ -1510,6 +1514,8 @@ export type SearchHit = {
     date?: string;
     minutes?: number;
     transcript?: EpisodeStatus;
+    /** A `transcripts` hit only: where the episode says it, best first. */
+    passages?: Passage[];
     /** A podcast not subscribed yet: how many episodes the directory counts. */
     episodeCount?: number;
     /** An album's artist by name (fenced) and by Lidarr id (set only for an artist already in the library). A podcast's author. */

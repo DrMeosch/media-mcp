@@ -30,6 +30,7 @@ type Row = Record<string, unknown>;
 const SHOW = podfetchFixture<Row[]>('podcasts')[0]!;
 const EPISODE = podfetchFixture<{ podcastEpisode: Row }[]>('episodes')[0]!.podcastEpisode;
 const TRANSCRIPTS = podfetchFixture<{ source: string; status: string; error: string | null }[]>('transcripts');
+const SPOKEN = podfetchFixture<{ hits: Row[] }[]>('transcript-search')[0]!;
 /** Every key and address in the captured rows. None may ever be in an answer, an error or the audit. */
 export const SECRETS = ['example-api-key', 'example-feed-key', 'feeds.example', 'podfetch.example'];
 
@@ -42,7 +43,11 @@ export const failure = (kind: 'busy' | 'too long' | 'no audio'): string => {
 export type FakeEpisode = { id: string; routeId: string; name: string; row: Row };
 type Transcript = { source: 'feed' | 'generated'; status: string; error?: string | null };
 
+type Spoken = { episode: FakeEpisode; text: string; startMs: number | null; transcriptId: string };
+
 export class FakePodfetch {
+    /** What the transcripts say, best match first. */
+    readonly spoken: Spoken[] = [];
     readonly shows: Row[] = [];
     readonly episodes: FakeEpisode[] = [];
     readonly transcripts = new Map<string, Transcript[]>();
@@ -78,6 +83,28 @@ export class FakePodfetch {
         this.transcripts.set(e.id, [{ source: 'feed', status, error: null }]);
     }
 
+    /** `e` has a transcript that says `text`. */
+    says(e: FakeEpisode, text: string, startMs: number | null = 0, transcriptId = e.id): void {
+        if (!this.transcripts.has(e.id)) this.feedTranscript(e, 'parsed');
+        this.spoken.push({ episode: e, text, startMs, transcriptId });
+    }
+
+    /** PodFetch's own rule: every word starts a word of the piece, 60 pieces a page, at most three of them per episode. */
+    #spoken(query: URLSearchParams): Response {
+        const words = (query.get('q') ?? '').toLowerCase().split(/\s+/).filter(w => w !== '');
+        const show = query.get('podcastId');
+        const at = Number(query.get('page') ?? 0) * 60;
+        const groups = new Map<FakeEpisode, Row[]>();
+        const holds = (text: string): boolean => words.every(w => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some(t => t.startsWith(w)));
+        for (const s of this.spoken.filter(s => holds(s.text) && (show === null || s.episode.row.podcast_id === show)).slice(at, at + 60)) {
+            const hits = groups.get(s.episode) ?? [];
+            groups.set(s.episode, hits);
+            const snippet = s.text.replace(new RegExp(`(?<!\\p{L})(${words.join('|')})\\p{L}*`, 'giu'), '<b>$&</b>');
+            if (hits.length < 3) hits.push({ ...SPOKEN.hits[0], transcriptId: s.transcriptId, startMs: s.startMs, snippet });
+        }
+        return json([...groups].map(([e, hits]) => ({ ...SPOKEN, episodeId: e.id, episode: e.row, hits })));
+    }
+
     count(method: string, ending: string): number {
         return this.sent.filter(s => s.method === method && s.path.endsWith(ending)).length;
     }
@@ -98,6 +125,7 @@ export class FakePodfetch {
         if (method === 'POST' && (path === '/podcasts/feed' || path === '/podcasts/itunes')) return this.onSubscribe();
         if (path === '/info') return json(podfetchFixture('info'));
         if (path === '/podcasts') return json(this.shows);
+        if (path === '/transcripts/search') return this.#spoken(query);
         if (d === 'search') return json(podfetchFixture('directory-search'));
         if (c === 'query') return json(this.episodes.filter(e => `${e.name} ${String(e.row.description)}`.toLowerCase().includes(b.toLowerCase())).map(e => e.row));
         if (a === 'podcasts' && b === 'episodes') {

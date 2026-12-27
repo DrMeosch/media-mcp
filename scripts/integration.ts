@@ -1154,8 +1154,9 @@ for (const instance of listInstances(config)) {
         const found = await podfetch.search('a', 'library', 'podcast');
         const show = found.find(hit => hit.kind === 'podcast');
         const details = show === undefined ? undefined : await podfetch.getMediaDetails(show.id, { includeEpisodes: false, episodeLimit: 1, episode: 'latest' });
+        const spoken = await podfetch.searchTranscripts('a', 1);
         const ms = Math.round(performance.now() - started);
-        console.log(`PASS ${instance.id}: version ${connection.version ?? 'unknown'}, ${found.length} hit(s), newest episode ${details?.podcast?.episodes[0]?.transcript?.state ?? 'none'} (${ms}ms)`);
+        console.log(`PASS ${instance.id}: version ${connection.version ?? 'unknown'}, ${found.length} hit(s), ${spoken?.hits.length ?? 0} in transcripts, newest episode ${details?.podcast?.episodes[0]?.transcript?.state ?? 'none'} (${ms}ms)`);
         passes += 1;
     } catch (err) {
         console.error(`FAIL ${instance.id}: ${redactHosts((err as Error).message, hosts)}`);

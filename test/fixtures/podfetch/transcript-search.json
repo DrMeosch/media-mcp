@@ -1,0 +1,166 @@
+[
+  {
+    "episodeId": "01a2b806-327f-7360-bde0-591be41ee035",
+    "episode": {
+      "id": "01a2b806-327f-7360-bde0-591be41ee035",
+      "legacyId": null,
+      "podcast_id": "01a2b806-3270-75a7-a15b-fd6bd9259b16",
+      "episode_id": "c6669887-6ec9-4d47-a69f-34d4dcc4e002",
+      "name": "Sean Carroll: General Relativity, Quantum Mechanics, Black Holes & Aliens | Lex Fridman Podcast #428 - Lex Fridman",
+      "url": "https://feeds.example/feed.xml?key=example-feed-key",
+      "date_of_recording": "2026-06-27T00:00:00+00:00",
+      "image_url": "https://feeds.example/feed.xml?key=example-feed-key",
+      "total_time": 58,
+      "local_url": "http://podfetch.example/file?apiKey=example-api-key",
+      "local_image_url": "http://podfetch.example/file?apiKey=example-api-key",
+      "description": "Notes https://feeds.example/feed.xml?key=example-feed-key",
+      "status": true,
+      "download_time": "2026-12-27T15:02:24.094970697",
+      "guid": "lex-4",
+      "deleted": false,
+      "episode_numbering_processed": false,
+      "favored": null,
+      "is_video": false
+    },
+    "hits": [
+      {
+        "transcriptId": "977af458-e3c3-4876-af68-4b1cb07a9575",
+        "startMs": 4383000,
+        "snippet": "Example sentence 1 about <b>the</b> sea.",
+        "rank": 0.0000020247128
+      },
+      {
+        "transcriptId": "977af458-e3c3-4876-af68-4b1cb07a9575",
+        "startMs": 1174000,
+        "snippet": "Example sentence 2 about <b>the</b> sea.",
+        "rank": 0.000001966908
+      },
+      {
+        "transcriptId": "977af458-e3c3-4876-af68-4b1cb07a9575",
+        "startMs": 1024000,
+        "snippet": "Example sentence 3 about <b>the</b> sea.",
+        "rank": 0.0000019631175
+      }
+    ]
+  },
+  {
+    "episodeId": "01a2b806-327f-7360-bde0-591c06c5ee06",
+    "episode": {
+      "id": "01a2b806-327f-7360-bde0-591c06c5ee06",
+      "legacyId": null,
+      "podcast_id": "01a2b806-3270-75a7-a15b-fd6bd9259b16",
+      "episode_id": "5a74211c-a0b6-4d6b-8f83-6341a4cdaade",
+      "name": "Jensen Huang: NVIDIA - The $4 Trillion Company & the AI Revolution | Lex Fridman Podcast #494 - Lex Fridman",
+      "url": "https://feeds.example/feed.xml?key=example-feed-key",
+      "date_of_recording": "2026-06-26T00:00:00+00:00",
+      "image_url": "https://feeds.example/feed.xml?key=example-feed-key",
+      "total_time": 58,
+      "local_url": "http://podfetch.example/file?apiKey=example-api-key",
+      "local_image_url": "http://podfetch.example/file?apiKey=example-api-key",
+      "description": "Notes https://feeds.example/feed.xml?key=example-feed-key",
+      "status": true,
+      "download_time": "2026-12-27T15:02:24.113929263",
+      "guid": "lex-5",
+      "deleted": false,
+      "episode_numbering_processed": false,
+      "favored": null,
+      "is_video": false
+    },
+    "hits": [
+      {
+        "transcriptId": "0c98080d-9c97-41cb-81ca-fbbd79f407e8",
+        "startMs": 3875000,
+        "snippet": "Example sentence 1 about <b>the</b> sea.",
+        "rank": 0.0000019960726
+      },
+      {
+        "transcriptId": "0c98080d-9c97-41cb-81ca-fbbd79f407e8",
+        "startMs": 4219000,
+        "snippet": "Example sentence 2 about <b>the</b> sea.",
+        "rank": 0.0000019925035
+      },
+      {
+        "transcriptId": "0c98080d-9c97-41cb-81ca-fbbd79f407e8",
+        "startMs": 4347000,
+        "snippet": "Example sentence 3 about <b>the</b> sea.",
+        "rank": 0.000001976329
+      }
+    ]
+  },
+  {
+    "episodeId": "01a2b806-2ab8-75b6-a108-3b6b06a23d89",
+    "episode": {
+      "id": "01a2b806-2ab8-75b6-a108-3b6b06a23d89",
+      "legacyId": null,
+      "podcast_id": "01a2b806-2aa6-7243-bcb9-c0ebb35854d6",
+      "episode_id": "22c15027-bdf0-4621-8015-65be333fa3b3",
+      "name": "Go Time #340",
+      "url": "https://feeds.example/feed.xml?key=example-feed-key",
+      "date_of_recording": "2026-06-30T00:00:00+00:00",
+      "image_url": "https://feeds.example/feed.xml?key=example-feed-key",
+      "total_time": 58,
+      "local_url": "http://podfetch.example/file?apiKey=example-api-key",
+      "local_image_url": "http://podfetch.example/file?apiKey=example-api-key",
+      "description": "Notes https://feeds.example/feed.xml?key=example-feed-key",
+      "status": true,
+      "download_time": "2026-12-27T15:02:21.816178912",
+      "guid": "gotime-1",
+      "deleted": false,
+      "episode_numbering_processed": false,
+      "favored": null,
+      "is_video": false
+    },
+    "hits": [
+      {
+        "transcriptId": "81cae5f0-f053-4e73-baff-29c7e04fb968",
+        "startMs": null,
+        "snippet": "Example sentence 1 about <b>the</b> sea.",
+        "rank": 0.0000019844022
+      }
+    ]
+  },
+  {
+    "episodeId": "01a2b806-327e-760c-8f14-e33857b4f2a2",
+    "episode": {
+      "id": "01a2b806-327e-760c-8f14-e33857b4f2a2",
+      "legacyId": null,
+      "podcast_id": "01a2b806-3270-75a7-a15b-fd6bd9259b16",
+      "episode_id": "0c6a6ad9-ce92-4286-8d46-2781dc77d567",
+      "name": "Sara Walker: Physics of Life, Time, Complexity, and Aliens | Lex Fridman Podcast #433 - Lex Fridman",
+      "url": "https://feeds.example/feed.xml?key=example-feed-key",
+      "date_of_recording": "2026-06-30T00:00:00+00:00",
+      "image_url": "https://feeds.example/feed.xml?key=example-feed-key",
+      "total_time": 58,
+      "local_url": "http://podfetch.example/file?apiKey=example-api-key",
+      "local_image_url": "http://podfetch.example/file?apiKey=example-api-key",
+      "description": "Notes https://feeds.example/feed.xml?key=example-feed-key",
+      "status": true,
+      "download_time": "2026-12-27T15:02:23.818280053",
+      "guid": "lex-1",
+      "deleted": false,
+      "episode_numbering_processed": false,
+      "favored": null,
+      "is_video": false
+    },
+    "hits": [
+      {
+        "transcriptId": "cc5307bc-9a8a-4822-a08f-37586dbe322b",
+        "startMs": 9612000,
+        "snippet": "Example sentence 1 about <b>the</b> sea.",
+        "rank": 0.000001981699
+      },
+      {
+        "transcriptId": "cc5307bc-9a8a-4822-a08f-37586dbe322b",
+        "startMs": 6558000,
+        "snippet": "Example sentence 2 about <b>the</b> sea.",
+        "rank": 0.000001966338
+      },
+      {
+        "transcriptId": "cc5307bc-9a8a-4822-a08f-37586dbe322b",
+        "startMs": 9443000,
+        "snippet": "Example sentence 3 about <b>the</b> sea.",
+        "rank": 0.0000019648578
+      }
+    ]
+  }
+]

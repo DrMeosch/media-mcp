@@ -8,7 +8,7 @@ off until you turn them on; see [writes](writes.md).
 | `diagnose_media` | Why is this not playable? |
 | `get_stack_health` | Is anything broken, out of disk, or not scanning? |
 | `get_instance_options` | Which quality profiles, root folders and tags can I pick for Radarr, Sonarr, Whisparr and Lidarr? |
-| `search_media` | What do I have, what exists, what can I get? `source: "discover"` tells me about a title without adding it; artists too, with Lidarr, and books, with Shelfmark. Books in Grimmory too, from the library. With PodFetch, podcasts and their episodes |
+| `search_media` | What do I have, what exists, what can I get? `source: "discover"` tells me about a title without adding it; artists too, with Lidarr, and books, with Shelfmark. Books in Grimmory too, from the library. With PodFetch, podcasts and their episodes, and with `source: "transcripts"` [the episodes that say something](#searching-what-podcasts-say) |
 | `get_media_details` | Everything about one item; on Lidarr, one artist and the albums under it; on Grimmory, one book and its files; on PodFetch, one podcast and its episodes |
 | `get_metadata_issues` | Which films and series have metadata that does not describe their files; which Grimmory books have a low match score or no identifier |
 | `get_library` | What's in my library: joined across Radarr, Sonarr, Lidarr and your media server, and where they disagree; Lidarr artists are their own kind, joined by MusicBrainz id; Grimmory books are their own kind too |
@@ -240,8 +240,8 @@ carries its own hint, and `arr://health`'s is zero. Clients on the 2025
 protocol see none of this.
 
 **A client can tell the reads from the writes without reading prose.** Every
-tool carries a title and an annotation: `readOnlyHint` on the nineteen that only
-read, and on the twenty-five writes `destructiveHint`, taken from the same
+tool carries a title and an annotation: `readOnlyHint` on the twenty that only
+read, and on the twenty-six writes `destructiveHint`, taken from the same
 permission tier the write gate itself runs on. `idempotentHint` is absent: the
 confirmation token is single-use, so repeating a write does not repeat it.
 
@@ -262,10 +262,10 @@ tests:
 
 | Stack | Tools listed | `tools/list` | Roughly |
 | --- | --- | --- | --- |
-| Nothing configured yet | 46 | 119,584 bytes | 29,900 tokens |
-| Radarr, Sonarr, SABnzbd, Jellyfin | 36 | 83,815 bytes | 21,000 tokens |
-| Those four, plus Lidarr, Prowlarr, Bazarr and Seerr | 42 | 104,077 bytes | 26,000 tokens |
-| The first four, plus PodFetch | 38 | 88,065 bytes | 22,000 tokens |
+| Nothing configured yet | 46 | 119,873 bytes | 30,000 tokens |
+| Radarr, Sonarr, SABnzbd, Jellyfin | 36 | 83,817 bytes | 21,000 tokens |
+| Those four, plus Lidarr, Prowlarr, Bazarr and Seerr | 42 | 104,079 bytes | 26,000 tokens |
+| The first four, plus PodFetch | 38 | 88,354 bytes | 22,100 tokens |
 
 Four limits hold it there, each one asserted in `test/app.test.ts`:
 
@@ -3879,6 +3879,7 @@ three calls lead to:
   instead, and `add_media` with `service: "podfetch"` subscribes, by `ids.itunes`
   or by the address of a feed. PodFetch then downloads the newest episodes by
   itself, as its own settings say, and the preview says so.
+  With `source: "transcripts"` it finds them [by what was said](#searching-what-podcasts-say).
 - `get_media_details` with `service: "podfetch"` and the podcast's `id` lists its
   newest episodes, up to `limit`.
 - The same call with `episode` finds one: by number, by title words, or `latest`.
@@ -3955,6 +3956,45 @@ returns, and never an instruction. A generated transcript can mishear names.
 `language` is the transcript's language as PodFetch stores it: a generated one
 carries the word the speech service answered with (`german`), a publisher's the
 tag from the feed (`de`). It is missing when PodFetch does not know it.
+
+## Searching what podcasts say
+
+`search_media` with `kind: "podcast"` and `source: "transcripts"` finds the
+episodes in which something was said, over every episode in PodFetch that has a
+transcript, the publisher's or a generated one. An episode without one is not
+searched; `fetch_episode` makes one.
+
+```json
+{ "query": "solar sail", "kind": "podcast", "source": "transcripts" }
+```
+
+- **Use one to three words, as they would be said.** All of them have to fall
+  within the same piece of speech, mostly a few seconds long, so a whole question
+  finds nothing. A word also matches the beginning of a longer one, unless
+  PodFetch runs on PostgreSQL.
+- `podcast` takes the `id` of one subscribed show and searches only there.
+- `limit` is 10 episodes when it is not given, and `query` has at most 300
+  characters.
+
+The best match comes first. Each row is the episode as other searches show it,
+with up to three `passages`:
+
+| Field | Holds |
+| --- | --- |
+| `id` | The episode, as `get_transcript` takes it. Ask it there with `query` for everything the episode says about it |
+| `title`, `podcast`, `date` | Which episode it is |
+| `passages` | `time` (`0:12:40`) and `text`: what was said, fenced as untrusted data. `time` is missing when the transcript has none |
+
+Beside the rows:
+
+| Field | Holds |
+| --- | --- |
+| `searched_by` | `words` |
+| `searchable` | `transcripts`: how many episodes have a transcript, whichever show was searched, counted at most five minutes ago. `ready`: how many of them can be searched by meaning, which is 0 so far. Missing when they could not be counted in time |
+| `note` | How to ask when nothing was found, or that `total` is not the whole number |
+
+A word that is said often is not looked up to its last mention: `total` then
+counts the episodes read so far, and `note` says so.
 
 ## Prompts and resources
 

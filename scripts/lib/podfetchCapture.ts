@@ -36,6 +36,17 @@ export function anonymisePodfetchTranscript(body: unknown): unknown {
     };
 }
 
+/** Likewise for what a search in the transcripts finds: the pieces keep where they start and the marks around the match. */
+export function anonymisePodfetchSpoken(body: unknown): unknown {
+    const groups = firstRows(anonymisePodfetch(body));
+    if (!Array.isArray(groups)) return groups;
+    return (groups as unknown[]).map(g =>
+        isRow(g) && Array.isArray(g.hits)
+            ? { ...g, hits: (g.hits as unknown[]).map((h, i) => (isRow(h) ? { ...h, snippet: `Example sentence ${i + 1} about <b>the</b> sea.` } : h)) }
+            : g
+    );
+}
+
 export const firstRows = (body: unknown): unknown => (Array.isArray(body) ? body.slice(0, KEPT) : body);
 
 /** The directory answers with Apple's own rows: a few, with the fields that are read and the feed address that must not be. */

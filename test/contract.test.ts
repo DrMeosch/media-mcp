@@ -1379,6 +1379,11 @@ const CONTRACTS: Record<string, ServiceContract> = {
                 fixture: 'test/fixtures/podfetch/directory-search.json',
                 fields: ['results.collectionId', 'results.collectionName', 'results.artistName', 'results.trackCount', 'results.releaseDate']
             },
+            {
+                path: '/api/v1/transcripts/search',
+                fixture: 'test/fixtures/podfetch/transcript-search.json',
+                fields: ['episode.id', 'episode.podcast_id', 'episode.episode_id', 'episode.name', 'hits.transcriptId', 'hits.startMs', 'hits.snippet']
+            },
             { path: '/api/v1/podcasts/episodes/{id}/transcripts', fixture: 'test/fixtures/podfetch/transcripts.json', fields: ['source', 'status', 'error'] },
             { path: '/api/v1/podcasts/episodes/{id}/transcript', fixture: 'test/fixtures/podfetch/transcript.json', fields: ['segments.startMs', 'segments.speaker', 'segments.text'] }
         ]

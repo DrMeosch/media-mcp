@@ -48,7 +48,7 @@ import {
 } from './lib/lidarrCapture.ts';
 import { anonymiseDispatcharr } from './lib/dispatcharrCapture.ts';
 import { anonymiseGrimmory } from './lib/grimmoryCapture.ts';
-import { anonymisePodfetch, anonymisePodfetchDirectory, anonymisePodfetchTranscript, firstRows, podfetchEmbeddings, podfetchTranscripts } from './lib/podfetchCapture.ts';
+import { anonymisePodfetch, anonymisePodfetchDirectory, anonymisePodfetchSpoken, anonymisePodfetchTranscript, firstRows, podfetchEmbeddings, podfetchTranscripts } from './lib/podfetchCapture.ts';
 import { anonymiseShelfmarkConfig, anonymiseShelfmarkHistory, anonymiseShelfmarkReleases, anonymiseShelfmarkSearch, anonymiseShelfmarkSnapshot, anonymiseShelfmarkStatus } from './lib/shelfmarkCapture.ts';
 import {
     anonymiseArrLog,
@@ -1698,6 +1698,7 @@ const ENDPOINTS: Record<ServiceId, Endpoint[]> = {
             anonymise: anonymisePodfetch
         },
         { name: 'episode-search', path: '/api/v1/podcasts/the/query', anonymise: body => anonymisePodfetch(firstRows(body)) },
+        { name: 'transcript-search', path: '/api/v1/transcripts/search?q=the&page=0', anonymise: anonymisePodfetchSpoken },
         { name: 'directory-search', path: '/api/v1/podcasts/0/history/search', anonymise: anonymisePodfetchDirectory },
         { name: 'transcripts', fetch: podfetchTranscripts, anonymise: anonymisePodfetch },
         {
