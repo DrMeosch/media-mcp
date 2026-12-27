@@ -14,47 +14,54 @@ const LOOK_MS = 5_000;
 /** One failure may be the episode's, three in a row are the service's. */
 const FAILURES_IN_A_ROW = 3;
 
-type Job = { nextAt: number; retryMs: number; isRunning: boolean; failed: ReadonlySet<string> };
+type Job = { nextAt: number; retryMs: number; isRunning: boolean; failed: Set<string> };
 
 /**
  * Brings the index of one PodFetch up to date: drops what is gone and prepares
  * new and replaced transcripts, newest first. Each finished episode is stored
- * by itself, so a run that is interrupted goes on where it stopped.
+ * by itself, so a run that is interrupted goes on where it stopped. After an
+ * hour a run ends between two episodes, so that the next one lists them again.
  *
  * `current` is asked again for each episode, because a config reload replaces
- * the adapter in the middle of a run. Returns the episodes that failed, or
- * undefined when the run could not get to its end.
+ * the adapter in the middle of a run. `failed` holds the episodes that failed,
+ * the longest ago first, and is brought up to date however the run ends.
+ * Returns 'done' when nothing is left to do, 'due' when the hour ended the run,
+ * and 'retry' after a failure.
  */
 export async function updateIndex(
     current: () => PodfetchAdapter | undefined,
     meaning: MeaningIndex,
-    failedBefore: ReadonlySet<string> = new Set(),
+    failed: Set<string>,
     signal?: AbortSignal
-): Promise<Set<string> | undefined> {
+): Promise<'done' | 'due' | 'retry'> {
+    const startedAt = Date.now();
     const adapter = current();
     // First, because another model empties the index.
-    if (adapter === undefined || (await meaning.check(true)) === undefined) return undefined;
+    if (adapter === undefined || (await meaning.check(true)) === undefined) return 'retry';
     const before = [...meaning.states().keys()];
     const { episodes, complete } = await adapter.transcribed(0);
-    if (meaning.isClosed) return undefined;
+    if (meaning.isClosed) return 'retry';
     const there = new Set(episodes.map(e => e.id));
     const gone = complete ? before.filter(id => !there.has(id)) : [];
     if (gone.length > 0) meaning.forget(gone);
 
     const states = meaning.states();
+    const failedBefore = [...failed];
     const open = episodes
         .filter(e => states.get(e.id) !== e.state)
-        // Compared as text, as PodFetch sorts them. What failed the last time goes last.
-        .sort((a, b) => Number(failedBefore.has(a.id)) - Number(failedBefore.has(b.id)) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+        // What failed goes last, in turn. Dates are compared as text, as PodFetch sorts them.
+        .sort((a, b) => failedBefore.indexOf(a.id) - failedBefore.indexOf(b.id) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     if (open.length > 0 || gone.length > 0) {
         logger.info({ service: adapter.id, transcripts: episodes.length, toPrepare: open.length, dropped: gone.length }, 'preparing podcast transcripts for search by meaning');
     }
 
-    const failed = new Set<string>();
+    let prepared = 0;
+    let failures = 0;
     let inARow = 0;
     for (const { id, podcast, state } of open) {
+        if (Date.now() - startedAt >= EVERY_MS) break;
         const reader = current();
-        if (reader === undefined || signal?.aborted === true) return undefined;
+        if (reader === undefined || signal?.aborted === true) return 'retry';
         let isStored = false;
         try {
             const { segments } = await reader.transcript(id);
@@ -62,14 +69,25 @@ export async function updateIndex(
         } catch (err) {
             logger.warn({ service: reader.id, err }, 'could not read a transcript to prepare it');
         }
-        if (meaning.isClosed) return undefined;
-        inARow = isStored ? 0 : inARow + 1;
-        if (!isStored) failed.add(id);
-        if (inARow === FAILURES_IN_A_ROW) return undefined;
+        if (meaning.isClosed) return 'retry';
+        // Added anew, so that it goes behind those that failed before it.
+        failed.delete(id);
+        if (isStored) {
+            prepared += 1;
+            inARow = 0;
+        } else {
+            failed.add(id);
+            failures += 1;
+            inARow += 1;
+            if (inARow === FAILURES_IN_A_ROW) return 'retry';
+        }
         if (meaning.pausedMs > 0) await sleep(meaning.pausedMs);
     }
-    if (open.length > 0) logger.info({ service: adapter.id, prepared: open.length - failed.size, failed: failed.size }, 'podcast transcripts prepared');
-    return failed;
+    if (open.length > 0) logger.info({ service: adapter.id, prepared, failed: failures }, 'podcast transcripts prepared');
+    if (prepared + failures < open.length) return 'due';
+    if (failures > 0) return 'retry';
+    failed.clear();
+    return 'done';
 }
 
 /**
@@ -85,20 +103,21 @@ export function startIndexing(adapters: () => readonly ServiceAdapter[]): () => 
     const run = async (meaning: MeaningIndex, job: Job): Promise<void> => {
         job.isRunning = true;
         const startedAt = Date.now();
-        let failed: Set<string> | undefined;
+        let end: 'done' | 'due' | 'retry' = 'retry';
         try {
-            failed = await updateIndex(() => indexed().find(a => a.meaning === meaning), meaning, job.failed, controller.signal);
+            end = await updateIndex(() => indexed().find(a => a.meaning === meaning), meaning, job.failed, controller.signal);
         } catch (err) {
             if (!meaning.isClosed) logger.warn({ err }, 'could not list the podcast transcripts; the index stays as it is');
         }
-        if (failed?.size === 0) Object.assign(job, { failed, nextAt: startedAt + EVERY_MS, retryMs: RETRY_MS });
-        else Object.assign(job, { failed: failed ?? job.failed, nextAt: Date.now() + job.retryMs, retryMs: Math.min(job.retryMs * 2, EVERY_MS) });
+        if (end === 'done') Object.assign(job, { nextAt: startedAt + EVERY_MS, retryMs: RETRY_MS });
+        else if (end === 'due') job.nextAt = 0;
+        else Object.assign(job, { nextAt: Date.now() + job.retryMs, retryMs: Math.min(job.retryMs * 2, EVERY_MS) });
         job.isRunning = false;
     };
     const look = (): void => {
         for (const { meaning } of indexed()) {
             if (meaning === undefined) continue;
-            const job = jobs.get(meaning) ?? { nextAt: 0, retryMs: RETRY_MS, isRunning: false, failed: new Set() };
+            const job = jobs.get(meaning) ?? { nextAt: 0, retryMs: RETRY_MS, isRunning: false, failed: new Set<string>() };
             jobs.set(meaning, job);
             if (!job.isRunning && Date.now() >= job.nextAt) void run(meaning, job);
         }

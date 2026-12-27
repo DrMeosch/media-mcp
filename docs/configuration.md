@@ -591,10 +591,12 @@ because the space at the end counts.
 Transcripts are prepared in the background: at the start and then every hour,
 arr-mcp compares PodFetch's episodes with what it has, prepares new and replaced
 transcripts from the newest to the oldest, and drops episodes that are gone. A
-question goes first, then an episode somebody reads. Two hours of talk took
-EmbeddingGemma about a minute on two CPU cores, so the first fill of a large
-library takes hours. Questions work meanwhile, and the answer says how many
-transcripts are ready.
+transcript that fails is tried again after the others. A fill that takes more
+than an hour compares again every hour, so a new transcript does not wait for the
+rest. A question goes first, then an episode somebody reads. Two hours of talk
+took EmbeddingGemma about a minute on two CPU cores, so the first fill of a
+large library takes hours. Questions work meanwhile, and the answer says how
+many transcripts are ready.
 
 What was prepared is kept in `transcripts.db` in the config directory, about
 0.2 MB for two hours of talk. It holds no text and no titles, but the numbers in

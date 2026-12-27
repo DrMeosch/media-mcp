@@ -65,7 +65,7 @@ function started(over: Record<string, unknown> = { embeddings: EMBEDDINGS }) {
     return {
         adapter,
         store,
-        update: (failed?: ReadonlySet<string>, current: () => PodfetchAdapter | undefined = () => adapter) => updateIndex(current, adapter.meaning!, failed),
+        update: (failed = new Set<string>(), current: () => PodfetchAdapter | undefined = () => adapter) => updateIndex(current, adapter.meaning!, failed),
         prepared: () => [...adapter.meaning!.states().keys()].sort(),
         call,
         find: async (query: string, args: Record<string, unknown> = {}): Promise<Answer> => {
@@ -80,7 +80,7 @@ describe('the index of the transcripts', () => {
     it('is filled newest first, survives a restart, and holds no text and no title', async () => {
         const [sea, bread] = [episode('Under water', [TALK, SEA]), episode('Early', [BREAD])];
         const first = started();
-        expect(await first.update()).toEqual(new Set());
+        expect(await first.update()).toBe('done');
         expect(gateway.texts.map(t => t.replace(/^S\d: /, ''))).toEqual([TALK, SEA, BREAD]);
         first.store.close();
 
@@ -173,7 +173,9 @@ describe('the index of the transcripts', () => {
             return undefined;
         };
         const late = episode('Late', [BREAD]);
-        expect(await update()).toEqual(new Set([late.id]));
+        const failed = new Set<string>();
+        expect(await update(failed)).toBe('retry');
+        expect([...failed]).toEqual([late.id]);
         expect(prepared()).toEqual([]);
     });
 
@@ -184,7 +186,7 @@ describe('the index of the transcripts', () => {
             if (texts.some(t => t.includes(BREAD))) first.adapter.meaning!.close();
             return undefined;
         };
-        expect(await first.update()).toBeUndefined();
+        expect(await first.update()).toBe('retry');
         first.store.close();
         gateway.before = () => undefined;
         const next = started();
@@ -200,19 +202,62 @@ describe('the index of the transcripts', () => {
         const good = episode('Good', [SEA]);
         gateway.before = texts => (texts.some(t => t.includes(BREAD)) ? json({}, 500) : undefined);
         const { update, prepared } = started();
-        const first = update();
+        const failed = new Set<string>();
+        const first = update(failed);
         await vi.waitFor(() => expect(logged.join()).toContain('the embedding service failed'));
         await vi.advanceTimersByTimeAsync(61_000);
-        expect(await first).toEqual(new Set([poison.id]));
+        expect(await first).toBe('retry');
+        expect([...failed]).toEqual([poison.id]);
         expect(prepared()).toEqual([good.id]);
         const newer = episode('Newer', [TALK]);
         gateway.calls.length = 0;
-        const second = update(new Set([poison.id]));
+        const second = update(failed);
         await vi.waitFor(() => expect(logged.filter(line => line.includes('the embedding service failed'))).toHaveLength(2));
         expect(prepared()).toContain(newer.id);
         await vi.advanceTimersByTimeAsync(61_000);
         await second;
         expect(gateway.texts[0]).toContain(TALK);
+    });
+
+    it('reaches the older episodes past three that always fail', async () => {
+        const broken = ['One', 'Two', 'Three'].map(name => episode(name, [TALK]).id);
+        const older = episode('Older', [SEA]);
+        const { adapter, prepared } = started();
+        const read = adapter.transcript.bind(adapter);
+        const reads = vi.spyOn(adapter, 'transcript').mockImplementation(id => (broken.includes(id) ? Promise.reject(new Error('unreadable')) : read(id)));
+        vi.useFakeTimers({ toFake: ['setInterval', 'Date'] });
+        const stop = startIndexing(() => [adapter]);
+        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(3));
+        await vi.advanceTimersByTimeAsync(65_000);
+        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(7));
+        expect(prepared()).toEqual([older.id]);
+        await vi.advanceTimersByTimeAsync(110_000);
+        expect(reads).toHaveBeenCalledTimes(7);
+        await vi.advanceTimersByTimeAsync(15_000);
+        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(10));
+        stop();
+    });
+
+    it('takes in a new transcript before the rest of a long fill', async () => {
+        episode('First', [SEA]);
+        episode('Backlog', [TALK]);
+        const { adapter, prepared } = started();
+        let late: FakeEpisode | undefined;
+        gateway.before = texts => {
+            if (late === undefined && texts.some(t => t.includes(SEA))) {
+                late = episode('Late', [BREAD]);
+                late.row.date_of_recording = '2026-02-01T00:00:00Z';
+                vi.setSystemTime(Date.now() + 61 * 60_000);
+            }
+            return undefined;
+        };
+        vi.useFakeTimers({ toFake: ['setInterval', 'Date'] });
+        const stop = startIndexing(() => [adapter]);
+        await vi.waitFor(() => expect(prepared()).toHaveLength(1));
+        await vi.advanceTimersByTimeAsync(5_000);
+        await vi.waitFor(() => expect(prepared()).toHaveLength(3));
+        expect(gateway.texts.map(t => t.replace(/^S\d: /, ''))).toEqual([SEA, BREAD, TALK]);
+        stop();
     });
 
     it('replaces a damaged file', async () => {
