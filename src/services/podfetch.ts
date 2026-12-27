@@ -6,9 +6,10 @@ import { matchEpisodes } from '../core/episodeMatch.ts';
 import { ServiceError } from '../core/errors.ts';
 import { bareName, fencer } from '../core/fence.ts';
 import { ServiceHttp } from '../core/http.ts';
-import { MeaningIndex } from '../core/meaning.ts';
+import { MeaningIndex, type EpisodeRef } from '../core/meaning.ts';
 import { needle, searchText } from '../core/titleMatch.ts';
-import { timeMark, type TranscriptSegment } from '../core/transcript.ts';
+import { passagesOf, timeMark, timeOf, withoutTime, wordHits, type TranscriptSegment } from '../core/transcript.ts';
+import { VectorStore } from '../core/vectorStore.ts';
 import type { SearchKind } from '../tools/mediaKind.ts';
 import { FETCH_TIMING, FetchRun, isFinal, sleep, type EpisodeFacts, type EpisodeStatus, type FetchTiming } from './podfetchFetch.ts';
 import {
@@ -42,7 +43,11 @@ const MAX_SEARCH_PAGES = 20;
 const PASSAGES_PER_EPISODE = 3;
 /** Some publishers' transcripts have a whole paragraph as one piece. */
 const PASSAGE_CHARS = 600;
-const COUNT_KEPT_MS = 5 * 60_000;
+const LISTING_KEPT_MS = 5 * 60_000;
+/** How deep the search by words is read to be combined with the one by meaning: the same for every page, so that none shifts. */
+const WORD_EPISODES = 100;
+/** Dampens the first places when two rankings are added up; the value everybody uses. */
+const RANK_OFFSET = 60;
 
 const REMEDY_AUTH =
     'Set api_key to the key on the profile page of a PodFetch user with the role admin or uploader. PodFetch also takes one from its API_KEY environment variable.';
@@ -68,7 +73,7 @@ type RawEpisode = {
     status?: unknown;
     download_time?: unknown;
 };
-type RawTranscript = { source?: unknown; status?: unknown; error?: unknown };
+type RawTranscript = { id?: unknown; source?: unknown; status?: unknown; error?: unknown };
 type RawSegment = { startMs?: unknown; speaker?: unknown; text?: unknown };
 type RawSpoken = { episode?: unknown; hits?: unknown };
 type RawSpokenHit = { transcriptId?: unknown; startMs?: unknown; snippet?: unknown };
@@ -190,9 +195,14 @@ async function eachOf<T, R>(items: readonly T[], work: (item: T) => Promise<R>):
     return out;
 }
 
-export type EpisodeView = { episode: PodcastEpisode; podcast: string; language?: string; status: EpisodeStatus };
+export type EpisodeView = { episode: PodcastEpisode; podcast: string; podcastId: string; language?: string; status: EpisodeStatus };
 /** `complete` is false when there may be more episodes than `hits`. */
 type TranscriptHits = { hits: SearchHit[]; complete: boolean };
+/** An episode with a transcript. `state` changes when it gets another one. */
+type Transcribed = Required<EpisodeRef> & { date: string };
+type Listing = { episodes: Transcribed[]; complete: boolean };
+/** An episode a search found: by its words (`hit`), by its meaning (`at`, the closest passages), or both. */
+export type Said = { id: string; hit?: SearchHit; at?: readonly number[] };
 type Subscription = { externalId: string; title?: string; existing?: { id: string; title: string } };
 
 /**
@@ -217,9 +227,10 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
     readonly #found = new Map<string, string>();
     readonly #embeddings: EmbeddingsConfig | undefined;
     #meaning: MeaningIndex | undefined;
-    #counted: { at: number; count: Promise<number> } | undefined;
+    /** `endedAt` is missing while it is being read. */
+    #listing: { endedAt?: number; read: Promise<Listing> } | undefined;
 
-    constructor(config: ConfigByService['podfetch'], fetchImpl: typeof fetch = fetch, opts: { timing?: FetchTiming; resolve?: Resolve } = {}) {
+    constructor(config: ConfigByService['podfetch'], fetchImpl: typeof fetch = fetch, opts: { timing?: FetchTiming; resolve?: Resolve; vectors?: VectorStore | undefined } = {}) {
         this.instance = config.name;
         this.id = instanceId('podfetch', config.name);
         this.#http = new ServiceHttp(this.id, config, { ...apiKeyHeader('X-API-Key', config.api_key), remedy: REMEDY_AUTH }, fetchImpl, { apiRoot: API });
@@ -228,7 +239,7 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
         this.#timing = opts.timing ?? FETCH_TIMING;
         this.#resolve = opts.resolve;
         this.#embeddings = config.embeddings;
-        this.#meaning = config.embeddings === undefined ? undefined : new MeaningIndex(this.id, config.embeddings, fetchImpl);
+        this.#meaning = config.embeddings === undefined ? undefined : new MeaningIndex(this.id, config.embeddings, opts.vectors ?? new VectorStore(), fetchImpl);
     }
 
     /** Search by meaning in transcripts. Undefined without the `embeddings` setting. */
@@ -391,27 +402,109 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
         return { hits, complete };
     }
 
-    /** How many episodes have a transcript. PodFetch lists them nowhere, so this reads the state of every episode. */
-    transcriptCount(): Promise<number> {
-        if (this.#counted === undefined || Date.now() - this.#counted.at > COUNT_KEPT_MS) {
-            const count = this.#countTranscripts();
-            const counted = { at: Date.now(), count };
-            this.#counted = counted;
-            count.catch(() => {
-                if (this.#counted === counted) this.#counted = undefined;
-            });
-        }
-        return this.#counted.count;
+    /**
+     * The episodes that say the words of `query` or come closest to its meaning,
+     * best first. Both rankings are added up by place, because their scores do
+     * not compare. Undefined when `podcastId` is no show of this PodFetch.
+     */
+    async findSaid(query: string, atLeast: number, podcastId?: string): Promise<{ found: Said[]; complete: boolean; byMeaning: boolean } | undefined> {
+        const [words, closest] = await Promise.all([
+            this.searchTranscripts(query, this.#meaning === undefined ? atLeast : Math.max(atLeast, WORD_EPISODES), podcastId),
+            this.#meaning?.closest(query, podcastId)
+        ]);
+        if (words === undefined) return undefined;
+        if (closest === undefined) return { found: words.hits.map(hit => ({ id: hit.id, hit })), complete: words.complete, byMeaning: false };
+        const found = new Map<string, Said & { score: number }>();
+        closest.forEach(({ id, at }, place) => found.set(id, { id, at, score: 1 / (RANK_OFFSET + place + 1) }));
+        words.hits.slice(0, WORD_EPISODES).forEach((hit, place) => {
+            const entry = found.get(hit.id) ?? { id: hit.id, score: 0 };
+            found.set(hit.id, { ...entry, hit, score: entry.score + 1 / (RANK_OFFSET + place + 1) });
+        });
+        return {
+            found: [...found.values()].sort((a, b) => b.score - a.score),
+            complete: words.complete && words.hits.length <= WORD_EPISODES,
+            byMeaning: true
+        };
     }
 
-    async #countTranscripts(): Promise<number> {
-        let count = 0;
-        for (const show of await this.#shows()) {
-            const { episodes } = await this.#episodes(show.id, Infinity);
-            const parsed = await eachOf(episodes, async e => (await this.#transcripts(e.id)).some(t => t.status === 'parsed'));
-            count += parsed.filter(Boolean).length;
+    /**
+     * The row of an episode `findSaid` returned, with its passages read from
+     * PodFetch now. Undefined when the episode or its transcript is gone.
+     */
+    async saidHit({ id, hit, at }: Said, query: string): Promise<SearchHit | undefined> {
+        if (at === undefined || this.#meaning === undefined) return hit;
+        try {
+            const [row, { segments }] = await Promise.all([hit ?? this.#transcribedHit(id), this.transcript(id)]);
+            const all = passagesOf(segments);
+            const texts = all.map(withoutTime);
+            const says = hit === undefined ? new Set<number>() : wordHits(all, query);
+            let nearest = at;
+            if (!this.#meaning.holds(id, texts)) {
+                // Another transcript than the one compared: its positions mean nothing here.
+                nearest = [];
+                const podcast = this.#known.get(id)?.podcastId;
+                if (podcast !== undefined) this.#meaning.prepare({ id, podcast }, texts);
+            }
+            const passages = [...new Set([...nearest.filter(i => says.has(i)), ...[...says].slice(0, 1), ...nearest])].map((i): Passage => {
+                const time = timeOf(all[i]!);
+                return { ...(time === undefined ? {} : { time }), text: fence(texts[i]!, 'transcript') };
+            });
+            // PodFetch also matches beginnings of words, which the passages are not searched for.
+            const first = says.size === 0 ? (hit?.passages ?? []).slice(0, nearest.length === 0 ? PASSAGES_PER_EPISODE : 1) : [];
+            return { ...row, passages: [...first, ...passages].slice(0, PASSAGES_PER_EPISODE) };
+        } catch (err) {
+            if (!(err instanceof ServiceError) || err.kind !== 'NotFound') throw err;
+            this.#meaning.forget([id]);
+            return undefined;
         }
-        return count;
+    }
+
+    async #transcribedHit(id: string): Promise<SearchHit> {
+        const { episode, show } = await this.#episode(id);
+        return { ...this.#episodeHit(episode, 'transcripts', show), transcript: { state: 'ready' } };
+    }
+
+    /** How many episodes have a transcript, and how many of those are prepared for a search by meaning. */
+    async searchable(): Promise<{ ready: number; transcripts: number }> {
+        const { episodes } = await this.transcribed();
+        const prepared = this.#meaning?.states();
+        return { ready: prepared === undefined ? 0 : episodes.filter(e => prepared.has(e.id)).length, transcripts: episodes.length };
+    }
+
+    /**
+     * Every episode with a transcript. PodFetch lists them nowhere, so this
+     * reads the state of each episode, and whoever asks meanwhile or within
+     * `maxAgeMs` of its end gets the same answer.
+     */
+    transcribed(maxAgeMs = LISTING_KEPT_MS): Promise<Listing> {
+        const kept = this.#listing;
+        if (kept !== undefined && (kept.endedAt === undefined || Date.now() - kept.endedAt < maxAgeMs)) return kept.read;
+        const listing: { endedAt?: number; read: Promise<Listing> } = { read: this.#listTranscribed() };
+        this.#listing = listing;
+        listing.read.then(
+            () => (listing.endedAt = Date.now()),
+            () => {
+                if (this.#listing === listing) this.#listing = undefined;
+            }
+        );
+        return listing.read;
+    }
+
+    async #listTranscribed(): Promise<Listing> {
+        const found: Transcribed[] = [];
+        let isComplete = true;
+        for (const show of await this.#shows()) {
+            const { episodes, complete } = await this.#episodes(show.id, Infinity);
+            isComplete &&= complete;
+            const states = await eachOf(episodes, async e => {
+                const parsed = (await this.#transcripts(e.id)).filter(t => t.status === 'parsed');
+                return parsed.map(t => `${String(t.source)}:${String(t.id)}`).sort().join(' ');
+            });
+            episodes.forEach((e, i) => {
+                if (states[i] !== '') found.push({ id: e.id, podcast: e.podcastId, date: e.date ?? '', state: states[i]! });
+            });
+        }
+        return { episodes: found, complete: isComplete };
     }
 
     // --- details ---
@@ -527,6 +620,7 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
         return {
             episode: this.#view(episode),
             podcast: fence(show.title, 'title'),
+            podcastId: show.id,
             ...(show.language === undefined ? {} : { language: show.language }),
             status: this.#status(id, facts)
         };

@@ -16,19 +16,24 @@ const vectorFor = (text: string): number[] => [...SUBJECTS.map(s => (s.test(text
 
 export const EMBEDDINGS = { url: 'http://embeddings:8080/v1', model: 'some-model', api_key: 'embeddings-key' };
 
+export const isCheck = (text: string): boolean => text.endsWith('before he lit the lamp.');
+
 export class FakeEmbeddings {
     /** The texts of each call, in order. */
     readonly calls: string[][] = [];
     readonly keys: (string | null)[] = [];
+    /** What the model makes of a text. Replaced, it is another model. */
+    vectorOf: (text: string) => number[] = vectorFor;
     /** Set to answer something else, or to wait first. Undefined answers normally. */
     before: (texts: string[]) => Response | undefined | Promise<Response | undefined> = () => undefined;
 
+    /** What was sent, without the fixed sentence that checks the model. */
     get texts(): string[] {
-        return this.calls.flat();
+        return this.calls.flat().filter(text => !isCheck(text));
     }
 
     answer(texts: readonly string[]): Answer {
-        return { ...RECORDED, data: texts.map((text, index) => ({ ...RECORDED.data[0]!, index, embedding: vectorFor(text) })) };
+        return { ...RECORDED, data: texts.map((text, index) => ({ ...RECORDED.data[0]!, index, embedding: this.vectorOf(text) })) };
     }
 
     readonly fetch: typeof fetch = (async (_input: unknown, init?: RequestInit) => {

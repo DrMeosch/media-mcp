@@ -6,6 +6,7 @@ import { ConfigSchema, type AnyServiceConfig } from '../../src/config/schema.ts'
 import { WriteAudit } from '../../src/core/audit.ts';
 import { ConfirmTokens } from '../../src/core/confirm.ts';
 import { permissionSourceFrom } from '../../src/core/permissions.ts';
+import type { VectorStore } from '../../src/core/vectorStore.ts';
 import { PodfetchAdapter } from '../../src/services/podfetch.ts';
 import type { FetchTiming } from '../../src/services/podfetchFetch.ts';
 import { registerAddMedia } from '../../src/tools/addMedia.ts';
@@ -40,7 +41,8 @@ export const failure = (kind: 'busy' | 'too long' | 'no audio'): string => {
     return TRANSCRIPTS.find(t => t.error?.includes(words))!.error!;
 };
 
-export type FakeEpisode = { id: string; routeId: string; name: string; row: Row };
+/** `segments` is what this one's transcript says, when it is not the same as everywhere. */
+export type FakeEpisode = { id: string; routeId: string; name: string; row: Row; segments?: Row[] };
 type Transcript = { source: 'feed' | 'generated'; status: string; error?: string | null };
 
 type Spoken = { episode: FakeEpisode; text: string; startMs: number | null; transcriptId: string };
@@ -69,7 +71,7 @@ export class FakePodfetch {
     episode(podcastId: string, name: string, over: Row = {}): FakeEpisode {
         const id = randomUUID();
         const routeId = randomUUID();
-        const e = { id, routeId, name, row: { ...EPISODE, id, episode_id: routeId, podcast_id: podcastId, name, status: false, download_time: null, ...over } };
+        const e: FakeEpisode = { id, routeId, name, row: { ...EPISODE, id, episode_id: routeId, podcast_id: podcastId, name, status: false, download_time: null, ...over } };
         this.episodes.push(e);
         return e;
     }
@@ -136,7 +138,7 @@ export class FakePodfetch {
             if (d === 'transcripts') return json(rows);
             if (e === undefined) return missing;
             if (d === 'transcribe') return this.onTranscribe(e) ?? new Response(null, { status: 200 });
-            return json({ ...rows.find(r => r.status === 'parsed'), segments: this.segments });
+            return json({ ...rows.find(r => r.status === 'parsed'), segments: e.segments ?? this.segments });
         }
         if (a === 'episodes') {
             const e = this.episodes.find(x => x.routeId === b);
@@ -176,12 +178,12 @@ export const podfetchConfig = (over: Record<string, unknown> = {}) =>
 type Result = { content: { type: 'text'; text: string }[]; structuredContent: Record<string, unknown> & { confirm_token?: string } };
 
 /** The five tools podcasts go through, called as a client would, against one PodFetch. */
-export function podfetchTools(server: FakePodfetch, over: Record<string, unknown> = {}, timing: FetchTiming = FAST, embeddings?: typeof fetch) {
+export function podfetchTools(server: FakePodfetch, over: Record<string, unknown> = {}, timing: FetchTiming = FAST, embeddings?: typeof fetch, vectors?: VectorStore) {
     const config = podfetchConfig(over);
     const resolve = async (host: string): Promise<string[]> => (host === 'inside.example.org' ? ['10.0.0.5'] : ['93.184.216.34']);
     const fetchImpl = ((input: string, init?: RequestInit) =>
         embeddings !== undefined && new URL(input).pathname.endsWith('/embeddings') ? embeddings(input, init) : server.fetch(input, init)) as typeof fetch;
-    const adapter = new PodfetchAdapter(config, fetchImpl, { timing, resolve });
+    const adapter = new PodfetchAdapter(config, fetchImpl, { timing, resolve, vectors });
     const adapters = [adapter];
     const tools = new Map<string, (args: Record<string, unknown>) => Promise<Result>>();
     const mcp = {

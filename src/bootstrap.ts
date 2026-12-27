@@ -9,10 +9,12 @@ import type { Sessions } from './core/session.ts';
 import type { WebhookEvents } from './core/webhookEvents.ts';
 import type { PlayHistory } from './core/playHistory.ts';
 import { startPlaySync } from './core/playSync.ts';
+import type { VectorStore } from './core/vectorStore.ts';
 import type { ImdbDataset } from './metadata/imdbDataset.ts';
 import { startRefresh } from './metadata/refresh.ts';
 import { buildRepairApp } from './repair.ts';
 import type { PromoteResult } from './repair.ts';
+import { startIndexing } from './services/podfetchIndexing.ts';
 
 const datasetIsEmpty = (dataset: ImdbDataset): boolean => {
     try {
@@ -29,6 +31,8 @@ export type BootstrapDeps = {
     events?: WebhookEvents;
     /** Kept by the entry point, which closes it; the hourly sync into it runs while an app is served. */
     plays?: PlayHistory;
+    /** Kept by the entry point too; the job that fills it runs while an app is served. */
+    vectors?: VectorStore;
     sessions: Sessions;
     version: string;
     port: number;
@@ -51,15 +55,17 @@ type Booted = {
  * a repaired instance goes on serving the repair page forever.
  */
 export async function bootstrap(deps: BootstrapDeps): Promise<Booted> {
-    const { configDir, audit, logs, events, plays, sessions, version, port } = deps;
+    const { configDir, audit, logs, events, plays, vectors, sessions, version, port } = deps;
     let app: Hono;
     let served: Runtime | undefined;
     let stopSync: (() => Promise<void>) | undefined;
+    let stopIndexing: (() => void) | undefined;
 
     const startNormally = async (): Promise<Hono> => {
         const runtime = await Runtime.start(configDir, audit, {
             refresh: dataset => startRefresh(dataset),
-            sessions
+            sessions,
+            vectors
         });
 
         try {
@@ -95,6 +101,7 @@ export async function bootstrap(deps: BootstrapDeps): Promise<Booted> {
             served = runtime;
             // Last, so a start that fails above leaves no loop running.
             if (plays !== undefined) stopSync = startPlaySync(() => runtime.current.tools.mediaServers, plays);
+            if (vectors !== undefined) stopIndexing = startIndexing(() => runtime.current.adapters);
             return built;
         } catch (err) {
             // Started but never served: nothing else holds the dataset or its refresh.
@@ -146,6 +153,7 @@ export async function bootstrap(deps: BootstrapDeps): Promise<Booted> {
         fetch: (req, env) => app.fetch(req, env),
         close: async () => {
             // Before the runtime and before the entry point closes the store.
+            stopIndexing?.();
             await stopSync?.();
             await served?.close();
         }

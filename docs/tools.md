@@ -3946,7 +3946,7 @@ the episode does not answer the question, so read them before you rely on them.
 | `words` | Only the words were searched: there is no embedding service, it did not answer, or the episode is not prepared yet |
 | `words_and_meaning` | Both searches ran |
 
-The first question about an episode waits until it is prepared, within the two
+A question about an episode that is not prepared yet waits until it is, within the two
 minutes a call may take. If `searched_by` changes from one page to the next, start
 again at `offset: 0`, because the two searches count different passages.
 
@@ -3968,10 +3968,13 @@ searched; `fetch_episode` makes one.
 { "query": "solar sail", "kind": "podcast", "source": "transcripts" }
 ```
 
-- **Use one to three words, as they would be said.** All of them have to fall
-  within the same piece of speech, mostly a few seconds long, so a whole question
-  finds nothing. A word also matches the beginning of a longer one, unless
-  PodFetch runs on PostgreSQL.
+- **By words only, use one to three of them, as they would be said.** All of them
+  have to fall within the same piece of speech, mostly a few seconds long, so a
+  whole question finds nothing. A word also matches the beginning of a longer one,
+  unless PodFetch runs on PostgreSQL.
+- **With an [embedding service](configuration.md#asking-a-transcript-by-meaning),
+  ask a whole question**, in your own words and in any language. Exact words still
+  count: an episode that says them moves up.
 - `podcast` takes the `id` of one subscribed show and searches only there.
 - `limit` is 10 episodes when it is not given, and `query` has at most 300
   characters.
@@ -3989,12 +3992,16 @@ Beside the rows:
 
 | Field | Holds |
 | --- | --- |
-| `searched_by` | `words` |
-| `searchable` | `transcripts`: how many episodes have a transcript, whichever show was searched, counted at most five minutes ago. `ready`: how many of them can be searched by meaning, which is 0 so far. Missing when they could not be counted in time |
-| `note` | How to ask when nothing was found, or that `total` is not the whole number |
+| `searched_by` | `words`, or `words_and_meaning` when both searches ran. It is `words` without an embedding service, while that does not answer, and before anything is prepared |
+| `searchable` | `transcripts`: how many episodes have a transcript, whichever show was searched, counted at most five minutes ago. `ready`: how many of them can be searched by meaning. The others are still found by their words. Missing when they could not be counted in time |
+| `note` | How to ask when nothing was found, that `total` is not the whole number, or how to read an answer by meaning |
 
-A word that is said often is not looked up to its last mention: `total` then
-counts the episodes read so far, and `note` says so.
+With `words_and_meaning` every prepared episode is ranked by its closest passage,
+and `total` counts them all. The closest ones come back **even when none of them
+answers the question**, so read the passages before you rely on them.
+
+A word that is said often is not looked up to its last mention. By words only,
+`total` then counts the episodes read so far, and `note` says so.
 
 ## Prompts and resources
 

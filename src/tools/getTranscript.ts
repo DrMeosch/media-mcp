@@ -75,9 +75,10 @@ export function registerGetTranscript(server: McpServer, adapters: readonly Serv
             let nearest: number[] | undefined;
             if (meaning !== undefined) {
                 const texts = all.map(withoutTime);
+                const ref = { id, podcast: view.podcastId };
                 // Whoever reads an episode is likely to ask about it next.
-                if (query === undefined) meaning.prepare(id, texts);
-                else nearest = await meaning.nearest(id, texts, query, WAIT_BUDGET_MS - (Date.now() - startedAt));
+                if (query === undefined) meaning.prepare(ref, texts);
+                else nearest = await meaning.nearest(ref, texts, query, WAIT_BUDGET_MS - (Date.now() - startedAt));
             }
             const passages = query === undefined ? all : findPassages(all, query, nearest);
             const page = pageOf(passages, offset, PAGE_CHARS - FENCE_ROOM);

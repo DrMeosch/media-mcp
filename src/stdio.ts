@@ -8,7 +8,9 @@ import type { Sessions } from './core/session.ts';
 import type { WebhookEvents } from './core/webhookEvents.ts';
 import type { PlayHistory } from './core/playHistory.ts';
 import { startPlaySync } from './core/playSync.ts';
+import type { VectorStore } from './core/vectorStore.ts';
 import { startRefresh } from './metadata/refresh.ts';
+import { startIndexing } from './services/podfetchIndexing.ts';
 import type { Transport } from '@modelcontextprotocol/server';
 
 /** Who a stdio connection is in the audit trail, though it can never write. */
@@ -37,6 +39,7 @@ type StdioDeps = {
     events: WebhookEvents;
     /** Kept by the entry point, which closes it. */
     plays?: PlayHistory;
+    vectors?: VectorStore;
     sessions: Sessions;
     /** A transport to serve instead of the process's own stdin and stdout. For tests. */
     transport?: Transport;
@@ -54,8 +57,8 @@ type StdioDeps = {
  * registry, to see what it offers.
  */
 export async function serveOverStdio(deps: StdioDeps): Promise<{ close(): Promise<void> }> {
-    const { configDir, audit, events, plays, sessions, transport } = deps;
-    const runtime = await Runtime.start(configDir, audit, { refresh: dataset => startRefresh(dataset), sessions });
+    const { configDir, audit, events, plays, vectors, sessions, transport } = deps;
+    const runtime = await Runtime.start(configDir, audit, { refresh: dataset => startRefresh(dataset), sessions, vectors });
 
     logger.info({ adapters: runtime.current.adapters.map(a => a.id) }, 'arr-mcp serving MCP over stdio, read-only');
     if (runtime.current.adapters.length === 0) {
@@ -75,9 +78,11 @@ export async function serveOverStdio(deps: StdioDeps): Promise<{ close(): Promis
     // Read-only means the services, not arr-mcp's own files: a stdio-only
     // setup would otherwise keep only the plays someone happened to ask about.
     const stopSync = plays === undefined ? undefined : startPlaySync(() => runtime.current.tools.mediaServers, plays);
+    const stopIndexing = vectors === undefined ? undefined : startIndexing(() => runtime.current.adapters);
     return {
         close: async () => {
             try {
+                stopIndexing?.();
                 await stopSync?.();
                 await handle.close();
             } finally {

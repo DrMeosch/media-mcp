@@ -11,6 +11,7 @@ import { ConfirmTokens } from './confirm.ts';
 import { logger } from './logger.ts';
 import { serial } from './serial.ts';
 import { Sessions } from './session.ts';
+import type { VectorStore } from './vectorStore.ts';
 
 /**
  * Everything a config change can invalidate, behind one swap, so editing
@@ -64,6 +65,8 @@ export class Runtime {
     #closing: Promise<void> | undefined;
     readonly #audit: WriteAudit;
     readonly #refresh: Refresher;
+    /** Outside the snapshot too: what was prepared of the transcripts outlives a reload. */
+    readonly #vectors: VectorStore | undefined;
 
     /**
      * Deliberately outside the snapshot, and so **not** rebuilt on reload.
@@ -124,8 +127,10 @@ export class Runtime {
         refresh: Refresher,
         sessions: Sessions,
         oauthKeys?: KeyResolver,
-        plaintextOnDisk: readonly string[] = []
+        plaintextOnDisk: readonly string[] = [],
+        vectors?: VectorStore
     ) {
+        this.#vectors = vectors;
         this.#plaintextOnDisk = plaintextOnDisk;
         this.#configDir = configDir;
         this.#audit = audit;
@@ -138,7 +143,7 @@ export class Runtime {
         // dataset, so it has to exist by the time it is built.
         const next = this.#prepareDataset(config);
         try {
-            this.#snapshot = buildSnapshot(config, audit, this.confirm, next.dataset, this.#oauthKeys);
+            this.#snapshot = buildSnapshot(config, audit, this.confirm, next.dataset, this.#oauthKeys, vectors);
         } catch (err) {
             next.opened?.close();
             throw err;
@@ -202,7 +207,7 @@ export class Runtime {
     static async start(
         configDir: string,
         audit: WriteAudit,
-        opts: { refresh?: Refresher; sessions?: Sessions } = {}
+        opts: { refresh?: Refresher; sessions?: Sessions; vectors?: VectorStore | undefined } = {}
     ): Promise<Runtime> {
         const { config, plaintextOnDisk } = await loadConfig(configDir);
         return new Runtime(
@@ -212,7 +217,8 @@ export class Runtime {
             opts.refresh ?? NO_REFRESH,
             opts.sessions ?? new Sessions(),
             undefined,
-            plaintextOnDisk
+            plaintextOnDisk,
+            opts.vectors
         );
     }
 
@@ -301,7 +307,7 @@ export class Runtime {
         const next = this.#prepareDataset(config);
         let snapshot: RuntimeSnapshot;
         try {
-            snapshot = buildSnapshot(config, this.#audit, this.confirm, next.dataset, this.#oauthKeys);
+            snapshot = buildSnapshot(config, this.#audit, this.confirm, next.dataset, this.#oauthKeys, this.#vectors);
         } catch (err) {
             next.opened?.close();
             throw err;
@@ -342,9 +348,10 @@ function buildSnapshot(
     audit: WriteAudit,
     confirm: ConfirmTokens,
     dataset: ImdbDataset | undefined,
-    oauthKeys: KeyResolver | undefined
+    oauthKeys: KeyResolver | undefined,
+    vectors: VectorStore | undefined
 ): RuntimeSnapshot {
-    const adapters = buildAdapters(config);
+    const adapters = buildAdapters(config, vectors);
     return {
         config,
         adapters,

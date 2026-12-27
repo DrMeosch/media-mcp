@@ -9,6 +9,8 @@ export const PAGE_CHARS = 40_000;
 /** A passage is closed once it is this long, so a time mark comes every few sentences. */
 const PASSAGE_CHARS = 280;
 const PASSAGE_MAX_CHARS = 1000;
+/** Raise it when `passagesOf` cuts or words passages differently: what was prepared for a search by meaning is then made again. */
+export const PASSAGE_RULE = 1;
 const SPEAKER_MAX_CHARS = 80;
 
 export function timeMark(ms: number): string {
@@ -57,7 +59,9 @@ export function passagesOf(segments: readonly TranscriptSegment[]): string[] {
     });
 }
 
-export const withoutTime = (passage: string): string => passage.replace(/^\[\d+:\d\d:\d\d\] /, '');
+const TIME = /^\[(\d+:\d\d:\d\d)\] /;
+export const withoutTime = (passage: string): string => passage.replace(TIME, '');
+export const timeOf = (passage: string): string | undefined => TIME.exec(passage)?.[1];
 const spoken = (passage: string): string => searchText(withoutTime(passage));
 
 /**
@@ -71,7 +75,8 @@ export function findPassages(passages: readonly string[], query: string, nearest
     return passages.filter((_, i) => hits.has(i));
 }
 
-function wordHits(passages: readonly string[], query: string): Set<number> {
+/** The positions of the passages that say `query`. */
+export function wordHits(passages: readonly string[], query: string): Set<number> {
     const hits = new Set<number>();
     const phrase = searchText(query).trim();
     if (phrase === '') return hits;
