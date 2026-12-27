@@ -18,10 +18,10 @@ const statusWords = (status: EpisodeStatus): string => {
 };
 
 /** An episode's facts in words, the same in a search and in a show's list. */
-export const episodeFacts = (e: { audio: boolean; date?: string | undefined; minutes?: number | undefined; transcript?: EpisodeStatus | undefined }): string[] => [
+export const episodeFacts = (e: { audio?: boolean | undefined; date?: string | undefined; minutes?: number | undefined; transcript?: EpisodeStatus | undefined }): string[] => [
     ...(e.date === undefined ? [] : [e.date]),
     ...(e.minutes === undefined ? [] : [`${e.minutes} min`]),
-    `audio ${e.audio ? 'yes' : 'no'}`,
+    ...(e.audio === undefined ? [] : [`audio ${e.audio ? 'yes' : 'no'}`]),
     ...(e.transcript === undefined ? [] : [`transcript ${statusWords(e.transcript)}`])
 ];
 

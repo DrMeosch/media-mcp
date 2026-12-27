@@ -272,3 +272,13 @@ describe('get_releases text carries the grab ids at full detail', () => {
         expect(text).not.toContain('guid');
     });
 });
+
+describe('search_media episode audio', () => {
+    // `detail: "minimal"` drops `hasFile`; unknown must not read as "no".
+    it('states it only when the hit carries it', () => {
+        const hit = { service: 'podfetch', source: 'transcripts', kind: 'episode', id: '7', title: 'Crumb', ids: {} } as const;
+        expect(searchLine(hit)).not.toContain('audio');
+        expect(searchLine({ ...hit, hasFile: true })).toContain('audio yes');
+        expect(searchLine({ ...hit, hasFile: false })).toContain('audio no');
+    });
+});

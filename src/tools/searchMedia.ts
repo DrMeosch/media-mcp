@@ -37,7 +37,7 @@ export function searchLine(hit: SearchHit): string {
     if (hit.indexer !== undefined) facts.push(hit.indexer);
     if (hit.kind === 'episode') {
         if (hit.podcast !== undefined) facts.push(`of ${hit.podcast}`);
-        facts.push(...episodeFacts({ audio: hit.hasFile === true, date: hit.date, minutes: hit.minutes, transcript: hit.transcript }));
+        facts.push(...episodeFacts({ audio: hit.hasFile, date: hit.date, minutes: hit.minutes, transcript: hit.transcript }));
     } else if (hit.hasFile === true) facts.push('in library');
     const said = (hit.passages ?? []).map(p => ` ${p.time === undefined ? '' : `[${p.time}] `}${p.text}`).join('');
 
