@@ -110,9 +110,11 @@ function aroundMatch(snippet: string): string {
     const bare = text.replace(/<\/?b>/g, '');
     if (bare.length <= PASSAGE_CHARS) return bare;
     const from = Math.max(0, Math.min(at - PASSAGE_CHARS / 2, bare.length - PASSAGE_CHARS));
-    const part = bare.slice(from, from + PASSAGE_CHARS);
-    const head = from === 0 ? part : `...${part.replace(/^\S*\s/, '')}`;
-    return from + PASSAGE_CHARS >= bare.length ? head : `${head.replace(/\s\S*$/, '')}...`;
+    // Half of a character that takes two goes.
+    const part = bare.slice(from, from + PASSAGE_CHARS).replace(/^\p{Cs}|\p{Cs}$/gu, '');
+    // Only a space near an edge ends a partial word: text with few spaces would lose the match.
+    const head = from === 0 ? part : `...${part.replace(/^\S{0,30}\s/, '')}`;
+    return from + PASSAGE_CHARS >= bare.length ? head : `${head.replace(/\s\S{0,30}$/, '')}...`;
 }
 
 function showOf(raw: RawPodcast): Show | undefined {

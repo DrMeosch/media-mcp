@@ -187,6 +187,7 @@ describe('search_media in what podcasts say', () => {
         const found = await say('sea');
         expect(found.total).toBe(1);
         expect(found.note).toContain('only the best matches were read');
+        expect(found.truncated).toBe(true);
         expect(server.count('GET', '/transcripts/search')).toBe(20);
     });
 
@@ -200,6 +201,17 @@ describe('search_media in what podcasts say', () => {
         expect(passages[0]).not.toHaveProperty('time');
         expect(passages[0]!.text).toMatch(/>>\.\.\.before .*before Shackleton after .*after\.\.\.<<\/>>$/);
         expect(passages[0]!.text.length).toBeLessThan(700);
+    });
+
+    it('keeps the match when a long text has almost no spaces', async () => {
+        const { server, sea, say } = setUp();
+        const e = server.episode(sea, 'Harbours');
+        // The odd lengths put both cuts in the middle of a two-unit character.
+        server.says(e, `开 ${'𠀋'.repeat(400)}海Shackleton海${'𠀋'.repeat(400)} 完`);
+        const { text } = (await say('shackleton')).items[0]!.passages[0]!;
+        expect(text).toContain('Shackleton');
+        expect(text.length).toBeGreaterThan(600);
+        expect(text).not.toMatch(/\p{Cs}/u);
     });
 
     it('merges two PodFetches by place', async () => {

@@ -59,8 +59,10 @@ export async function searchTranscripts(adapters: readonly ServiceAdapter[], opt
     // Scores of two PodFetches do not compare, so their lists are merged by place.
     const hits: SearchHit[] = items.sort((a, b) => a.place - b.place).map(i => i.hit);
     const note = noteOf(hits.length, atLeast, complete, degraded);
+    const page = applyLimit(hits, limit, opts.offset);
     return {
-        ...applyLimit(hits, limit, opts.offset),
+        ...page,
+        truncated: page.truncated || !complete,
         degraded,
         counts,
         searched_by: 'words',
