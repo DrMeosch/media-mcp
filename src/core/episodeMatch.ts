@@ -45,16 +45,16 @@ const wordsOf = (text: string): string[] => text.split(' ').filter(w => w !== ''
 
 /**
  * `episodes` newest first, as the answer is too; one without a `date` has no
- * known place in that order. With `complete` false some are missing, so only
- * the newest can be certain.
+ * known place in that order, though `publishedBy` (ms) may bound it. With
+ * `complete` false some are missing, so only the newest can be certain.
  */
-export function matchEpisodes<T extends { title: string; date?: string | undefined }>(
+export function matchEpisodes<T extends { title: string; date?: string | undefined; publishedBy?: number | undefined }>(
     episodes: readonly T[],
     asked: string,
     { show = '', complete = true }: { show?: string; complete?: boolean } = {}
 ): EpisodeMatch<T> {
     const wanted = asked.trim().toLowerCase().replace(/\s+/g, ' ');
-    if (LATEST.test(wanted)) return newest(episodes);
+    if (LATEST.test(wanted)) return newest(episodes, complete);
 
     const found = matchNamed(episodes, asked, wanted, show);
     return !complete && found.certain
@@ -62,20 +62,22 @@ export function matchEpisodes<T extends { title: string; date?: string | undefin
         : found;
 }
 
-function newest<T extends { date?: string | undefined }>(episodes: readonly T[]): EpisodeMatch<T> {
+function newest<T extends { date?: string | undefined; publishedBy?: number | undefined }>(episodes: readonly T[], complete: boolean): EpisodeMatch<T> {
     if (episodes.length === 0) return { certain: false, reason: 'The show has no episodes yet.', episodes: [] };
-    const undated = episodes.filter(e => e.date === undefined);
-    if (undated.length === 0 || episodes.length === 1) {
-        return { certain: true, reason: 'The newest episode of the show.', episodes: episodes.slice(0, 1) };
-    }
     const dated = episodes.find(e => e.date !== undefined);
+    const since = dated?.date === undefined ? Number.NaN : Date.parse(dated.date);
+    // Among episodes that were not read there may be more without a date, of which nothing is known.
+    const doubtful = episodes.filter(e => e.date === undefined && !(complete && e.publishedBy !== undefined && e.publishedBy < since));
+    if (doubtful.length === 0 || episodes.length === 1) {
+        return { certain: true, reason: 'The newest episode of the show.', episodes: [dated ?? episodes[0]!] };
+    }
     return {
         certain: false,
         reason:
             dated === undefined
                 ? 'No episode of this show has a readable date, so which one is the newest is not known. These are some of its episodes.'
-                : `The first one listed is the newest with a date. ${undated.length === 1 ? '1 episode has' : `${undated.length} episodes have`} no readable date and may be newer.`,
-        episodes: [...(dated === undefined ? [] : [dated]), ...undated].slice(0, NO_MATCH_SHOWN)
+                : `The first one listed is the newest with a date. ${doubtful.length === 1 ? '1 episode has' : `${doubtful.length} episodes have`} no readable date and may be newer.`,
+        episodes: [...(dated === undefined ? [] : [dated]), ...doubtful].slice(0, NO_MATCH_SHOWN)
     };
 }
 

@@ -3892,8 +3892,10 @@ three calls lead to:
   candidates with their dates and says why it is not certain, so the user can be
   asked.
 
-`latest` is not certain while an episode has no readable date, because that one
-may be the newest. PodFetch stores 1 January 2021, 00:00 UTC, for a date it
+`latest` is not certain while an episode without a readable date may be the
+newest. It is known to be older when PodFetch already had it before the newest
+dated episode was published, and every episode of the show could be read.
+PodFetch stores 1 January 2021, 00:00 UTC, for a date it
 cannot read, so that exact time counts as no date and is not shown.
 
 Every episode row carries its date (when known), its length, whether the audio is there and

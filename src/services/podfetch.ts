@@ -96,6 +96,8 @@ type Episode = {
     title: string;
     /** The day it was published, when that is known. */
     date?: string;
+    /** Without a `date`: when PodFetch first had it (ms), so it was published by then. */
+    publishedBy?: number;
     /** `date_of_recording` as PodFetch has it, which its pages are cut by. */
     storedDate?: string;
     seconds?: number;
@@ -146,6 +148,12 @@ function showOf(raw: RawPodcast): Show | undefined {
     };
 }
 
+/** The time in a UUIDv7, which PodFetch gives a new row. Rows it had before have a random v4. */
+function madeAt(id: string): number | undefined {
+    const time = /^([0-9a-f]{8})-([0-9a-f]{4})-7/i.exec(id);
+    return time === null ? undefined : Number.parseInt(`${time[1]}${time[2]}`, 16);
+}
+
 function episodeOf(raw: RawEpisode): Episode | undefined {
     const id = str(raw.id);
     const routeId = str(raw.episode_id);
@@ -154,6 +162,8 @@ function episodeOf(raw: RawEpisode): Episode | undefined {
     const storedDate = str(raw.date_of_recording);
     const downloadedAt = str(raw.download_time);
     const description = str(raw.description);
+    const date = storedDate === UNREAD_DATE ? undefined : storedDate;
+    const publishedBy = date === undefined ? madeAt(id) : undefined;
     return {
         id,
         routeId,
@@ -161,7 +171,8 @@ function episodeOf(raw: RawEpisode): Episode | undefined {
         title: str(raw.name) ?? 'untitled',
         hasAudio: raw.status === true,
         ...(storedDate === undefined ? {} : { storedDate }),
-        ...(storedDate === undefined || storedDate === UNREAD_DATE ? {} : { date: storedDate }),
+        ...(date === undefined ? {} : { date }),
+        ...(publishedBy === undefined ? {} : { publishedBy }),
         ...(typeof raw.total_time === 'number' && raw.total_time > 0 ? { seconds: raw.total_time } : {}),
         ...(downloadedAt === undefined ? {} : { downloadedAt }),
         ...(description === undefined ? {} : { description })

@@ -269,6 +269,21 @@ describe('get_media_details of a podcast', () => {
         expect(latest.structuredContent.podcast).toMatchObject({ match: { certain: false }, matchCount: 2 });
     });
 
+    it.each([
+        ['before', -1, true],
+        ['after', 1, false]
+    ])('takes the age of an undated episode from its id: there %s the newest dated one', async (_, days, certain) => {
+        const published = '2025-06-01T00:00:00+00:00';
+        const time = (Date.parse(published) + days * 86_400_000).toString(16).padStart(12, '0');
+        const server = new FakePodfetch();
+        const show = server.show();
+        server.episode(show, 'Newest', { date_of_recording: published });
+        server.episode(show, 'Unread', { id: `${time.slice(0, 8)}-${time.slice(8)}-7000-8000-000000000000`, date_of_recording: '2021-01-01T00:00:00+00:00' });
+        const { call } = podfetchTools(server);
+        const latest = await call('get_media_details', { service: 'podfetch', id: show, episode: 'latest' });
+        expect(latest.structuredContent.podcast).toMatchObject({ match: { certain } });
+    });
+
     it.each(['2021-01-01T00:00:00+00:00', ''])('does not call the list complete when a page of one date "%s" hides the rest', async date => {
         const server = new FakePodfetch();
         const show = server.show();

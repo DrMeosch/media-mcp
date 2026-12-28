@@ -152,4 +152,19 @@ describe('matchEpisodes', () => {
         expect(matchEpisodes([{ title: 'Only' }], 'latest').certain).toBe(true);
         expect(matchEpisodes(show, '42').reason).toContain('some of its episodes');
     });
+
+    it('is certain of the latest when every undated episode was there before it came out', () => {
+        const published = Date.parse('2026-01-01');
+        const old = Array.from({ length: 40 }, (_, i) => ({ title: `Old ${i}`, publishedBy: published - 1 }));
+        const show = [{ title: 'New', date: '2026-01-01' }, { title: 'Before', date: '2025-01-01' }, ...old];
+        const found = matchEpisodes(show, 'latest');
+        expect(found.certain).toBe(true);
+        expect(found.episodes.map(e => e.title)).toEqual(['New']);
+        // An undated one sorted above the newest dated one is not taken for it.
+        expect(matchEpisodes([old[0]!, ...show], 'latest').episodes.map(e => e.title)).toEqual(['New']);
+        expect(matchEpisodes(show, 'latest', { complete: false }).certain).toBe(false);
+        const later = matchEpisodes([...show, { title: 'Later', publishedBy: published + 1 }], 'latest');
+        expect(later.certain).toBe(false);
+        expect(later.episodes.map(e => e.title)).toEqual(['New', 'Later']);
+    });
 });
