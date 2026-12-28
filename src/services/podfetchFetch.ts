@@ -73,6 +73,17 @@ export const FETCH_TIMING: FetchTiming = {
 
 type Phase = 'download' | 'publisher' | 'transcribe' | 'busy';
 
+/**
+ * PodFetch cuts a request after ten minutes, and the speech service works on.
+ * An address nobody answers at reads the same, so one of these is asked about
+ * again and a second in a row ends the fetch: a service at work says busy.
+ */
+export const NO_ANSWER: EpisodeStatus = {
+    state: 'failed',
+    reason: 'other',
+    message: 'PodFetch got no answer from the speech service: it could not be reached, or the request was cut off while it was still working.'
+};
+
 /** Nothing `fetch_episode` could still do about it. */
 export const isFinal = (status: EpisodeStatus): boolean =>
     status.state === 'ready' || status.state === 'refused' || (status.state === 'failed' && status.reason === 'too_long');
@@ -178,6 +189,7 @@ export class FetchRun {
         const deadline = Date.now() + t.totalMs;
         let busySince: number | undefined;
         let asked = alreadyAsked;
+        let unanswered = false;
         for (;;) {
             const facts = await this.#keepTrying(() => this.#steps.read());
             if (facts.hasTranscript) return undefined;
@@ -185,7 +197,9 @@ export class FetchRun {
             if (facts.job === 'failed' && asked) {
                 busySince ??= Date.now();
                 const wait = Date.now() - busySince < t.busySlowAfterMs ? t.busyRetryMs : t.busySlowRetryMs;
-                if (facts.failure?.reason !== 'busy' || Date.now() + wait >= deadline) return facts.failure;
+                const silent = facts.failure === NO_ANSWER;
+                if ((facts.failure?.reason !== 'busy' && (!silent || unanswered)) || Date.now() + wait >= deadline) return facts.failure;
+                unanswered = silent;
                 this.#phase = 'busy';
                 await sleep(wait);
                 // Someone may have started it on PodFetch's own page meanwhile.

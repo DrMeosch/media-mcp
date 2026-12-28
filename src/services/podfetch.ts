@@ -11,7 +11,7 @@ import { needle, searchText } from '../core/titleMatch.ts';
 import { passagesOf, timeMark, timeOf, withoutTime, wordHits, type TranscriptSegment } from '../core/transcript.ts';
 import { VectorStore } from '../core/vectorStore.ts';
 import type { SearchKind } from '../tools/mediaKind.ts';
-import { FETCH_TIMING, FetchRun, isFinal, sleep, type EpisodeFacts, type EpisodeStatus, type FetchTiming } from './podfetchFetch.ts';
+import { FETCH_TIMING, FetchRun, isFinal, NO_ANSWER, sleep, type EpisodeFacts, type EpisodeStatus, type FetchTiming } from './podfetchFetch.ts';
 import {
     diagnoseConnection,
     type ConnectionDiagnosis,
@@ -191,6 +191,7 @@ function failureOf(error: string | undefined): EpisodeStatus {
     if (/unsupported_language|does not transcribe the language/i.test(text)) {
         return { state: 'failed', reason: 'language', message: 'The speech service does not transcribe the language of this episode.' };
     }
+    if (status === undefined && text.includes('Error requesting resource from server')) return NO_ANSWER;
     if (/no downloaded audio/i.test(text)) return { state: 'failed', reason: 'no_audio', message: 'PodFetch had no audio file for this episode.' };
     const detail = clip(text.replace(ANY_URL, '[link]').replace(/^Initial error: |Error context:\s*$/g, '').replace(/\s+/g, ' ').trim(), 300);
     return { state: 'failed', reason: 'other', message: `The transcription failed${detail === '' ? '.' : `: ${fence(detail, 'error')}`}` };

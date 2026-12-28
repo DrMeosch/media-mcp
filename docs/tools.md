@@ -3911,7 +3911,9 @@ What happens after the confirm:
    [`transcribe_languages` and `transcribe_max_minutes`](configuration.md#podfetch)
    allow it. A busy speech service is asked again until the episode has waited
    6 hours in total: every 15 seconds at first, after 5 minutes every 2 minutes,
-   because each time PodFetch uploads the whole file again.
+   because each time PodFetch uploads the whole file again. PodFetch cuts a
+   request after 10 minutes; a fetch asks again, and ends only when PodFetch
+   gets no answer twice in a row.
 
 If the feed names no language, the preview says that it is not known before
 transcribing: a speech service that detects languages finds it by listening.

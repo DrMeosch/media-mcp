@@ -432,6 +432,27 @@ describe('fetch_episode', () => {
         await expect.poll(stuck.state).toMatchObject({ state: 'failed', reason: 'busy' });
     });
 
+    it('asks once more when PodFetch got no answer, and ends when that happens twice in a row', async () => {
+        const cut = 'Initial error: Error requesting resource from server: error sending request for url (http://gateway.example/v1/audio/transcriptions)';
+        // Refused, cut off while at work, still busy, cut off again, then the kept text.
+        const script = [failure('busy'), cut, failure('busy'), cut, null];
+        const working = one();
+        let asked = 0;
+        working.server.onTranscribe = e => {
+            const error = script[asked++];
+            working.server.job(e, error ? 'failed' : 'parsed', error);
+        };
+        await working.apply('fetch_episode', { id: working.id });
+        await expect.poll(working.state).toMatchObject({ state: 'ready' });
+        expect(asked).toBe(5);
+
+        const gone = one();
+        gone.server.onTranscribe = e => gone.server.job(e, 'failed', cut);
+        await gone.apply('fetch_episode', { id: gone.id });
+        await expect.poll(gone.state).toMatchObject({ state: 'failed', reason: 'other', message: expect.stringContaining('could not be reached') });
+        expect(gone.server.count('POST', '/transcribe')).toBe(2);
+    });
+
     it.each([
         ['too_long', failure('too long')],
         ['no_audio', failure('no audio')],
