@@ -3885,13 +3885,20 @@ three calls lead to:
 - The same call with `episode` finds one: by number, by title words, or `latest`.
   `podcast.match.certain` is true only for the newest episode, for a title given
   in full, and for a number that one title alone carries (37 is not 137), at its
-  start and set off from the rest (`#37 - …`, `Episode 37: …`, `37 | …`), in a
+  start or right after the show's name, and set off from what follows
+  (`#37 - …`, `Episode 37: …`, `37 | …`, `Show Name 37`), in a
   title that names no season: `S02E37`, or the word season, Staffel, series or
   miniseries, even without a number, makes it uncertain. Otherwise it lists the
   candidates with their dates and says why it is not certain, so the user can be
   asked.
 
-Every episode row carries its date, its length, whether the audio is there and
+`latest` is not certain while an episode without a readable date may be the
+newest. It is known to be older when PodFetch already had it before the newest
+dated episode was published, and every episode of the show could be read.
+PodFetch stores 1 January 2021, 00:00 UTC, for a date it
+cannot read, so that exact time counts as no date and is not shown.
+
+Every episode row carries its date (when known), its length, whether the audio is there and
 where its transcript stands. The same `id` works in `get_transcript`, and after a
 restart of either program.
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { matchEpisodes } from '../src/core/episodeMatch.ts';
 
-const titles = (...names: string[]) => names.map(title => ({ title }));
+const titles = (...names: string[]) => names.map(title => ({ title, date: '2026-01-01' }));
 const match = (names: string[], asked: string) => {
     const { certain, episodes } = matchEpisodes(titles(...names), asked);
     return { certain, titles: episodes.map(e => e.title) };
@@ -100,9 +100,9 @@ describe('matchEpisodes', () => {
 
     it('is certain of nothing but the latest when not every episode was read', () => {
         const show = titles('#37 - The one', 'Winter');
-        expect(matchEpisodes(show, '37', false).certain).toBe(false);
-        expect(matchEpisodes(show, 'winter', false).certain).toBe(false);
-        expect(matchEpisodes(show, 'latest', false).certain).toBe(true);
+        expect(matchEpisodes(show, '37', { complete: false }).certain).toBe(false);
+        expect(matchEpisodes(show, 'winter', { complete: false }).certain).toBe(false);
+        expect(matchEpisodes(show, 'latest', { complete: false }).certain).toBe(true);
     });
 
     it('takes the first one as the latest', () => {
@@ -115,5 +115,56 @@ describe('matchEpisodes', () => {
         expect(match(show, '42')).toEqual({ certain: false, titles: show.slice(0, 5) });
         expect(match(show, 'nothing like it').certain).toBe(false);
         expect(match(show, '?!').certain).toBe(false);
+    });
+
+    const inShow = (show: string, names: string[], asked: string) => {
+        const { certain, episodes } = matchEpisodes(titles(...names), asked, { show });
+        return { certain, titles: episodes.map(e => e.title) };
+    };
+
+    it.each([
+        ['Радио-Т', 'Радио-Т 1038', '1038'],
+        ['Радио-Т', 'Радио-Т 1038', 'Радио-Т 1038'],
+        ['Радио-Т', 'радио-т #1038 - Words', 'episode 1038'],
+        ['The Show', 'The Show, Episode 1038: Words', 'the show 1038'],
+        ['Studio 54', 'Studio 54 1038', '1038']
+    ])('knows the number behind the name of %s in %s', (show, title, asked) => {
+        expect(inShow(show, [title, 'Another'], asked)).toEqual({ certain: true, titles: [title] });
+    });
+
+    it.each([
+        ['Studio 54', 'Studio 54', '54'],
+        ['Studio 54', 'Studio 54 revisited', '54'],
+        ['COVID', 'COVID-19', '19'],
+        ['Radio', 'Radiohead 5', '5'],
+        ['The Show', 'The Show looks at 1984', '1984'],
+        ['The Show', 'Other Show 7', '7']
+    ])('takes no number of its own from %s: %s', (show, title, asked) => {
+        expect(inShow(show, [title, 'Another'], asked)).toEqual({ certain: false, titles: [title] });
+    });
+
+    it('is not certain of the latest while an episode has no date', () => {
+        const show = [{ title: 'Dated', date: '2026-01-01' }, { title: 'Older', date: '2025-01-01' }, { title: 'Unread' }];
+        const found = matchEpisodes(show, 'latest');
+        expect(found.certain).toBe(false);
+        expect(found.episodes.map(e => e.title)).toEqual(['Dated', 'Unread']);
+        expect(matchEpisodes([{ title: 'A' }, { title: 'B' }], 'latest').reason).toContain('not known');
+        expect(matchEpisodes([{ title: 'Only' }], 'latest').certain).toBe(true);
+        expect(matchEpisodes(show, '42').reason).toContain('some of its episodes');
+    });
+
+    it('is certain of the latest when every undated episode was there before it came out', () => {
+        const published = Date.parse('2026-01-01');
+        const old = Array.from({ length: 40 }, (_, i) => ({ title: `Old ${i}`, publishedBy: published - 1 }));
+        const show = [{ title: 'New', date: '2026-01-01' }, { title: 'Before', date: '2025-01-01' }, ...old];
+        const found = matchEpisodes(show, 'latest');
+        expect(found.certain).toBe(true);
+        expect(found.episodes.map(e => e.title)).toEqual(['New']);
+        // An undated one sorted above the newest dated one is not taken for it.
+        expect(matchEpisodes([old[0]!, ...show], 'latest').episodes.map(e => e.title)).toEqual(['New']);
+        expect(matchEpisodes(show, 'latest', { complete: false }).certain).toBe(false);
+        const later = matchEpisodes([...show, { title: 'Later', publishedBy: published + 1 }], 'latest');
+        expect(later.certain).toBe(false);
+        expect(later.episodes.map(e => e.title)).toEqual(['New', 'Later']);
     });
 });

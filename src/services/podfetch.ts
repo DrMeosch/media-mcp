@@ -38,6 +38,8 @@ const SUBSCRIBE_TIMEOUT_MS = 90_000;
 /** PodFetch reads an iTunes id into 32 bits. */
 const MAX_ITUNES_ID = 2 ** 31 - 1;
 const LIST_DESCRIPTION_CHARS = 400;
+/** What PodFetch stores for a date in a feed that it cannot read. */
+const UNREAD_DATE = '2021-01-01T00:00:00+00:00';
 /** PodFetch answers a transcript search with 60 pieces of speech a page, so a common word fills a page with few episodes. */
 const MAX_SEARCH_PAGES = 20;
 const PASSAGES_PER_EPISODE = 3;
@@ -92,7 +94,12 @@ type Episode = {
     routeId: string;
     podcastId: string;
     title: string;
+    /** The day it was published, when that is known. */
     date?: string;
+    /** Without a `date`: when PodFetch first had it (ms), so it was published by then. */
+    publishedBy?: number;
+    /** `date_of_recording` as PodFetch has it, which its pages are cut by. */
+    storedDate?: string;
     seconds?: number;
     hasAudio: boolean;
     downloadedAt?: string;
@@ -141,21 +148,31 @@ function showOf(raw: RawPodcast): Show | undefined {
     };
 }
 
+/** The time in a UUIDv7, which PodFetch gives a new row. Rows it had before have a random v4. */
+function madeAt(id: string): number | undefined {
+    const time = /^([0-9a-f]{8})-([0-9a-f]{4})-7/i.exec(id);
+    return time === null ? undefined : Number.parseInt(`${time[1]}${time[2]}`, 16);
+}
+
 function episodeOf(raw: RawEpisode): Episode | undefined {
     const id = str(raw.id);
     const routeId = str(raw.episode_id);
     const podcastId = str(raw.podcast_id);
     if (id === undefined || routeId === undefined || podcastId === undefined) return undefined;
-    const date = str(raw.date_of_recording);
+    const storedDate = str(raw.date_of_recording);
     const downloadedAt = str(raw.download_time);
     const description = str(raw.description);
+    const date = storedDate === UNREAD_DATE ? undefined : storedDate;
+    const publishedBy = date === undefined ? madeAt(id) : undefined;
     return {
         id,
         routeId,
         podcastId,
         title: str(raw.name) ?? 'untitled',
         hasAudio: raw.status === true,
+        ...(storedDate === undefined ? {} : { storedDate }),
         ...(date === undefined ? {} : { date }),
+        ...(publishedBy === undefined ? {} : { publishedBy }),
         ...(typeof raw.total_time === 'number' && raw.total_time > 0 ? { seconds: raw.total_time } : {}),
         ...(downloadedAt === undefined ? {} : { downloadedAt }),
         ...(description === undefined ? {} : { description })
@@ -518,7 +535,7 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
             ({ episodes: listed, complete } = await this.#episodes(id, opts.episodeLimit + 1));
         } else {
             const all = await this.#episodes(id, Infinity);
-            const found = matchEpisodes(all.episodes, opts.episode, all.complete);
+            const found = matchEpisodes(all.episodes, opts.episode, { show: show.title, complete: all.complete });
             listed = found.episodes;
             complete = true;
             match = { certain: found.certain, reason: found.reason, count: found.episodes.length };
@@ -583,11 +600,13 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
      * Newest first. PodFetch pages by "older than the last one's date", which
      * loses the rest of a group of episodes with one date at the end of a page.
      * `~` sorts after every character of a date, so that date is read again
-     * and the known episodes dropped.
+     * and the known episodes dropped. When a whole page has one date, the rest
+     * of that date cannot be read, and the list is not complete.
      */
     async #episodes(podcastId: string, atLeast: number): Promise<{ episodes: Episode[]; complete: boolean }> {
         const seen = new Map<string, Episode>();
         let cursor: string | undefined;
+        let isSkipped = false;
         for (let page = 0; page < MAX_PAGES; page += 1) {
             const rows = await this.#http.getArray<{ podcastEpisode?: RawEpisode }>(
                 `${API}/podcasts/${podcastId}/episodes${cursor === undefined ? '' : `?last_podcast_episode=${encodeURIComponent(cursor)}`}`
@@ -595,10 +614,13 @@ export class PodfetchAdapter implements ServiceAdapter, SearchCapable, MediaDeta
             const before = seen.size;
             const episodes = rows.flatMap(row => this.#learn(row.podcastEpisode ?? {}));
             for (const e of episodes) if (!seen.has(e.id)) seen.set(e.id, e);
-            const last = episodes.at(-1)?.date;
-            if (rows.length < PAGE || last === undefined) return { episodes: [...seen.values()], complete: true };
+            if (rows.length < PAGE) return { episodes: [...seen.values()], complete: !isSkipped };
+            const last = episodes.at(-1)?.storedDate;
+            // Nothing is older than no date at all.
+            if (last === undefined) break;
             if (seen.size >= atLeast) return { episodes: [...seen.values()], complete: false };
             // A whole page of one date: only the strict cursor gets past it.
+            isSkipped ||= seen.size === before;
             cursor = seen.size === before ? last : `${last}~`;
         }
         return { episodes: [...seen.values()], complete: false };
