@@ -167,7 +167,7 @@ export class FakePodfetch {
 export const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /** The real waits, a thousand times shorter. */
-export const FAST: FetchTiming = { pollMs: 1, downloadMs: 60, publisherMs: 40, busyMs: 60, busyRetryMs: 5, unreachableMs: 200, totalMs: 2_000 };
+export const FAST: FetchTiming = { pollMs: 1, downloadMs: 60, publisherMs: 40, busyRetryMs: 5, busySlowAfterMs: 20, busySlowRetryMs: 10, unreachableMs: 200, totalMs: 2_000 };
 
 export const podfetchConfig = (over: Record<string, unknown> = {}) =>
     ConfigSchema.parse({

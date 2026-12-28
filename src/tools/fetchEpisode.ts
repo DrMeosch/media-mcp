@@ -57,7 +57,7 @@ export function registerFetchEpisode(server: McpServer, context: WriteContext, a
                 return {
                     target,
                     summary: `Keep watching ${label}, which PodFetch is already transcribing.`,
-                    effects: ['Starts nothing twice. If the speech service turns out to be busy, it is asked again for up to 30 minutes.'],
+                    effects: ['Starts nothing twice. If the speech service turns out to be busy, it is asked again until the episode has waited 6 hours.'],
                     args: { id },
                     facts
                 };

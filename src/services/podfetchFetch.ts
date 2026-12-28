@@ -49,11 +49,13 @@ export type FetchTiming = {
     /** PodFetch does not report a failed download, so it is one once this has passed. */
     downloadMs: number;
     publisherMs: number;
-    busyMs: number;
     busyRetryMs: number;
+    /** Every question uploads the whole file again, so a long wait asks less often. */
+    busySlowAfterMs: number;
+    busySlowRetryMs: number;
     /** PodFetch may restart in the middle; the run outlives that. */
     unreachableMs: number;
-    /** PodFetch transcribes one episode at a time, so a long queue is normal. */
+    /** How long an episode waits for the speech service. Long episodes are transcribed one at a time, so a long queue is normal. */
     totalMs: number;
 };
 
@@ -62,13 +64,25 @@ export const FETCH_TIMING: FetchTiming = {
     pollMs: 5_000,
     downloadMs: 15 * MINUTE,
     publisherMs: 2 * MINUTE,
-    busyMs: 30 * MINUTE,
     busyRetryMs: 15_000,
+    busySlowAfterMs: 5 * MINUTE,
+    busySlowRetryMs: 2 * MINUTE,
     unreachableMs: 10 * MINUTE,
     totalMs: 6 * 60 * MINUTE
 };
 
 type Phase = 'download' | 'publisher' | 'transcribe' | 'busy';
+
+/**
+ * PodFetch cuts a request after ten minutes, and the speech service works on.
+ * An address nobody answers at reads the same, so one of these is asked about
+ * again and a second in a row ends the fetch: a service at work says busy.
+ */
+export const NO_ANSWER: EpisodeStatus = {
+    state: 'failed',
+    reason: 'other',
+    message: 'PodFetch got no answer from the speech service: it could not be reached, or the request was cut off while it was still working.'
+};
 
 /** Nothing `fetch_episode` could still do about it. */
 export const isFinal = (status: EpisodeStatus): boolean =>
@@ -106,7 +120,7 @@ export class FetchRun {
             case 'transcribe':
                 return { state: 'queued', message: 'Waiting to be transcribed.' };
             case 'busy':
-                return { state: 'queued', message: `The speech service is busy. It is asked again for up to ${Math.round(this.#timing.busyMs / MINUTE)} minutes.` };
+                return { state: 'queued', message: `The speech service is busy. It is asked again until the episode has waited ${this.#timing.totalMs / (60 * MINUTE)} hours.` };
         }
     }
 
@@ -146,7 +160,6 @@ export class FetchRun {
 
     async #watch(first: EpisodeFacts, alreadyAsked: boolean): Promise<EpisodeStatus | undefined> {
         const t = this.#timing;
-        const deadline = Date.now() + t.totalMs;
         /** The facts `until` was waiting for, or the last ones read once `ms` has passed. */
         const poll = async (ms: number, until: (facts: EpisodeFacts) => boolean): Promise<EpisodeFacts> => {
             const end = Date.now() + ms;
@@ -173,18 +186,26 @@ export class FetchRun {
         if (settled.refusal !== undefined) return settled.refusal;
 
         this.#phase = 'transcribe';
-        let busyUntil: number | undefined;
+        const deadline = Date.now() + t.totalMs;
+        let busySince: number | undefined;
         let asked = alreadyAsked;
+        let unanswered = false;
         for (;;) {
             const facts = await this.#keepTrying(() => this.#steps.read());
             if (facts.hasTranscript) return undefined;
             if (facts.job === 'running') this.#phase = 'transcribe';
             if (facts.job === 'failed' && asked) {
-                busyUntil ??= Date.now() + t.busyMs;
-                if (facts.failure?.reason !== 'busy' || Date.now() >= busyUntil) return facts.failure;
+                busySince ??= Date.now();
+                const wait = Date.now() - busySince < t.busySlowAfterMs ? t.busyRetryMs : t.busySlowRetryMs;
+                const silent = facts.failure === NO_ANSWER;
+                if ((facts.failure?.reason !== 'busy' && (!silent || unanswered)) || Date.now() + wait >= deadline) return facts.failure;
+                unanswered = silent;
                 this.#phase = 'busy';
-                await sleep(t.busyRetryMs);
-                await this.#keepTrying(() => this.#transcribe());
+                await sleep(wait);
+                // Someone may have started it on PodFetch's own page meanwhile.
+                const latest = await this.#keepTrying(() => this.#steps.read());
+                if (latest.hasTranscript) return undefined;
+                if (latest.job === 'failed') await this.#keepTrying(() => this.#transcribe());
             } else if (facts.job === 'failed' || facts.job === 'none') {
                 await this.#keepTrying(() => this.#transcribe());
             }
