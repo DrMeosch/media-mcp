@@ -3888,7 +3888,9 @@ three calls lead to:
   start or right after the show's name, and set off from what follows
   (`#37 - …`, `Episode 37: …`, `37 | …`, `Show Name 37`), in a
   title that names no season: `S02E37`, or the word season, Staffel, series or
-  miniseries, even without a number, makes it uncertain. Otherwise it lists the
+  miniseries, even without a number, makes it uncertain. The show's own name does
+  not count for that where it stands before the number's part of the title or is
+  set off at its end (`Season Pass 37`, `#37 - … | Season Pass`). Otherwise it lists the
   candidates with their dates and says why it is not certain, so the user can be
   asked.
 

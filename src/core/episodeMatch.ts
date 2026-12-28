@@ -41,6 +41,13 @@ function behindName(text: string, show: string): string {
     return found === null ? text : said.slice(found[0].length);
 }
 
+/** `title` without the show's name before it, or set off behind it: a "Season" in the name is not this episode's season. */
+function apartFromName(title: string, show: string): string {
+    const said = behindName(title, show).normalize('NFC');
+    const name = show.trim().normalize('NFC');
+    return name === '' ? said : said.replace(new RegExp(`(?:\\||\\s[\\-\\u2013\\u2014]\\s|\\()\\s*${escapeRegExp(name)}\\s*\\)?\\s*$`, 'iu'), '');
+}
+
 const wordsOf = (text: string): string[] => text.split(' ').filter(w => w !== '');
 
 /**
@@ -91,7 +98,7 @@ function matchNamed<T extends { title: string; date?: string | undefined }>(epis
         const n = String(Number(number));
         const having = episodes.filter(e => carries(n).test(e.title));
         const own = having.filter(e => numbered(n).test(behindName(e.title, show)));
-        const seasonal = having.length === 1 && own.length === 1 && SEASON.test(having[0]!.title);
+        const seasonal = having.length === 1 && own.length === 1 && SEASON.test(apartFromName(having[0]!.title, show));
         if (seasonal) {
             return { certain: false, reason: `The title with ${n} names a season, and episode ${n} of another season may be meant.`, episodes: having };
         }
