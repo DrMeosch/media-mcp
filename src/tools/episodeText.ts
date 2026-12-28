@@ -30,7 +30,8 @@ export const episodeLine = (e: PodcastEpisode): string => `${e.title}: ${['episo
 export function podcastSummary(service: string, podcast: NonNullable<MediaDetails['podcast']>): string {
     const shown = podcast.episodes.length;
     if (podcast.match === undefined) {
-        return `podcast from ${service}, newest ${shown}${podcast.episodeCount === undefined ? '' : ` of ${podcast.episodeCount}`} episode(s)${podcast.episodesTruncated === true ? '; raise `limit` or name an `episode` for older ones' : ''}.`;
+        const undated = podcast.episodes.some(e => e.date === undefined) ? ' One without a date has no known place in this order.' : '';
+        return `podcast from ${service}, newest ${shown}${podcast.episodeCount === undefined ? '' : ` of ${podcast.episodeCount}`} episode(s)${podcast.episodesTruncated === true ? '; raise `limit` or name an `episode` for older ones' : ''}.${undated}`;
     }
     const { certain, reason } = podcast.match;
     if (certain) return `podcast from ${service}. This is certainly the episode meant: ${reason}`;

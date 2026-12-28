@@ -256,6 +256,30 @@ describe('get_media_details of a podcast', () => {
         }
     });
 
+    it('shows no date PodFetch could not read, and takes the number behind the show name', async () => {
+        const server = new FakePodfetch();
+        const show = server.show({ name: 'Радио-Т' });
+        server.episode(show, 'Радио-Т 1037', { date_of_recording: day(2_000) });
+        server.episode(show, 'Радио-Т 1038', { date_of_recording: '2021-01-01T00:00:00+00:00' });
+        const { call } = podfetchTools(server);
+        const found = await call('get_media_details', { service: 'podfetch', id: show, episode: '1038' });
+        expect(found.structuredContent.podcast).toMatchObject({ match: { certain: true } });
+        expect(JSON.stringify(found)).not.toContain('2021-01-01');
+        const latest = await call('get_media_details', { service: 'podfetch', id: show, episode: 'latest' });
+        expect(latest.structuredContent.podcast).toMatchObject({ match: { certain: false }, matchCount: 2 });
+    });
+
+    it.each(['2021-01-01T00:00:00+00:00', ''])('does not call the list complete when a page of one date "%s" hides the rest', async date => {
+        const server = new FakePodfetch();
+        const show = server.show();
+        for (let n = 80; n >= 1; n -= 1) server.episode(show, `#${n}`, { date_of_recording: date });
+        const { call } = podfetchTools(server);
+        const listed = await call('get_media_details', { service: 'podfetch', id: show, limit: 100 });
+        expect(listed.structuredContent.podcast).toMatchObject({ episodesTruncated: true });
+        const found = await call('get_media_details', { service: 'podfetch', id: show, episode: '80' });
+        expect(found.structuredContent.podcast).toMatchObject({ match: { certain: false } });
+    });
+
     it('fetches the newest episode of a show with thousands of them', async () => {
         const server = new FakePodfetch();
         const show = server.show();
