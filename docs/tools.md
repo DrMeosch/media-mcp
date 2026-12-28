@@ -375,7 +375,7 @@ unchanged by it.
 A host opens the view because the tool names it, before the answer is known. An
 answer without a film or series (a podcast, music, a book, an error) draws
 nothing and reports a height of 0. A host that enforces a minimum height still
-leaves that much blank space.
+leaves that much blank space: 100 pixels in Open WebUI (0.13.5).
 
 A card's `status` (`downloaded`, `monitored`, `downloading`, `unmonitored`,
 `absent`) comes from `monitored`, the files on disk and the *arr queue. Text in
