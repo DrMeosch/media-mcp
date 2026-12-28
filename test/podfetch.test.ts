@@ -425,7 +425,7 @@ describe('fetch_episode', () => {
         await expect.poll(passing.state).toMatchObject({ state: 'ready' });
         expect(asked).toBe(3);
 
-        const stuck = one();
+        const stuck = one({ timing: { ...FAST, totalMs: 200 } });
         stuck.server.onTranscribe = e => stuck.server.job(e, 'failed', failure('busy'));
         await stuck.apply('fetch_episode', { id: stuck.id });
         expect(await stuck.state()).toMatchObject({ state: 'queued' });

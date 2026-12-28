@@ -3909,7 +3909,9 @@ What happens after the confirm:
 2. The publisher's transcript is used if the feed offers one, in any language.
 3. Otherwise PodFetch's speech service transcribes the audio, if
    [`transcribe_languages` and `transcribe_max_minutes`](configuration.md#podfetch)
-   allow it. A busy speech service is asked again for up to 30 minutes.
+   allow it. A busy speech service is asked again until the episode has waited
+   6 hours in total: every 15 seconds at first, after 5 minutes every 2 minutes,
+   because each time PodFetch uploads the whole file again.
 
 If the feed names no language, the preview says that it is not known before
 transcribing: a speech service that detects languages finds it by listening.
