@@ -3888,9 +3888,10 @@ three calls lead to:
   start or right after the show's name, and set off from what follows
   (`#37 - …`, `Episode 37: …`, `37 | …`, `Show Name 37`), in a
   title that names no season: `S02E37`, or the word season, Staffel, series or
-  miniseries, even without a number, makes it uncertain. Otherwise it lists the
-  candidates with their dates and says why it is not certain, so the user can be
-  asked.
+  miniseries, even without a number, makes it uncertain. The show's own name does
+  not count for that where it opens the title or is set off at its end
+  (`Season Pass 37`, `#37 - … | Season Pass`). Otherwise it lists the candidates
+  with their dates and says why it is not certain, so the user can be asked.
 
 `latest` is not certain while an episode without a readable date may be the
 newest. It is known to be older when PodFetch already had it before the newest

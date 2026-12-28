@@ -143,6 +143,26 @@ describe('matchEpisodes', () => {
         expect(inShow(show, [title, 'Another'], asked)).toEqual({ certain: false, titles: [title] });
     });
 
+    it.each([
+        ['Season Pass', 'Season Pass 5 - Words', '5'],
+        ['Season Pass', 'Season Pass, Episode 5', 'Season Pass 5'],
+        ['The Series', '#5 - Words | The Series', '5'],
+        ['The Series', 'Episode 5: Words - The Series', '5'],
+        ['Staffel Eins', '5 - Words (Staffel Eins)', '5']
+    ])('does not read a season in the name of %s: %s', (show, title, asked) => {
+        expect(inShow(show, [title, 'Another'], asked)).toEqual({ certain: true, titles: [title] });
+    });
+
+    it.each([
+        ['Season Pass', 'Season Pass S02E05', '5'],
+        ['Season Pass', 'Season Pass, Season 2, Episode 5', '5'],
+        ['Season Pass', 'Season Pass - Season 2: 5', '5'],
+        ['Season Pass', '5 - Season Pass finale of season 2', '5'],
+        ['The Series', '5 - The series finale', '5']
+    ])('still asks about a season beside the name of %s: %s', (show, title, asked) => {
+        expect(inShow(show, [title, 'Another'], asked)).toEqual({ certain: false, titles: [title] });
+    });
+
     it('is not certain of the latest while an episode has no date', () => {
         const show = [{ title: 'Dated', date: '2026-01-01' }, { title: 'Older', date: '2025-01-01' }, { title: 'Unread' }];
         const found = matchEpisodes(show, 'latest');
