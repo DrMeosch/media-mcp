@@ -1,6 +1,7 @@
 import { listInstances, type ServiceInstance } from '../config/instances.ts';
 import type { Config } from '../config/schema.ts';
 import { resolveSecrets } from '../config/secretSources.ts';
+import type { VectorStore } from '../core/vectorStore.ts';
 import { BazarrAdapter } from './bazarr.ts';
 import { CleanuparrAdapter } from './cleanuparr.ts';
 import { DelugeAdapter } from './deluge.ts';
@@ -54,14 +55,14 @@ import type { ServiceAdapter } from './types.ts';
  * config shape were not separable at all. All seven swaps now fail to
  * compile, including `seerr` for `plex` and `transmission` for `qbittorrent`.
  */
-export function buildAdapters(config: Config): ServiceAdapter[] {
+export function buildAdapters(config: Config, vectors?: VectorStore): ServiceAdapter[] {
     // Resolved here and nowhere longer-lived (#636): the config every other
     // reader holds keeps `api_key_file` and `${NAME}` as written, so a save
     // from the config UI cannot write a resolved secret into config.yaml.
-    return listInstances(resolveSecrets(config)).map(buildAdapter);
+    return listInstances(resolveSecrets(config)).map(instance => buildAdapter(instance, vectors));
 }
 
-function buildAdapter(instance: ServiceInstance): ServiceAdapter {
+function buildAdapter(instance: ServiceInstance, vectors: VectorStore | undefined): ServiceAdapter {
     switch (instance.type) {
         case 'bazarr':
             return new BazarrAdapter(instance.config);
@@ -112,6 +113,6 @@ function buildAdapter(instance: ServiceInstance): ServiceAdapter {
         case 'tracearr':
             return new TracearrAdapter(instance.config);
         case 'podfetch':
-            return new PodfetchAdapter(instance.config);
+            return new PodfetchAdapter(instance.config, fetch, { vectors });
     }
 }

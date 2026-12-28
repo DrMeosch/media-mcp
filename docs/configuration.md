@@ -561,8 +561,9 @@ its audio, so an episode is never transcribed twice.
 
 ### Asking a transcript by meaning
 
-`get_transcript` finds the passages that say the words of its `query`. With an
-embedding service it also finds the ones that say the same thing in other words
+`get_transcript` finds the passages of one episode that say the words of its
+`query`, and `search_media` with `source: "transcripts"` the episodes that do.
+With an embedding service both also find what says the same thing in other words
 or in another language:
 
 ```yaml
@@ -579,20 +580,37 @@ services:
 ```
 
 Any service with OpenAI's `POST /embeddings` works; `url` is the part before
-`/embeddings`. **The transcripts you read and the questions you ask are sent
-there**, so choose one you trust with them. `api_key` can also be
+`/embeddings`. **The text of every transcript in PodFetch is sent there**, also of
+episodes nobody has opened, and so is every question you ask about them. Choose
+one you trust with that. `api_key` can also be
 [a file or a variable](#secrets-from-files-or-the-environment). Some models
 expect a fixed text before a question and before a passage: that is what the two
 prefixes are for, and the ones above belong to EmbeddingGemma. Quote them,
 because the space at the end counts.
 
-An episode is prepared in the background once its transcript is read, in calls of
-16 passages, and kept in memory for the last 50 episodes of each PodFetch. Two
-hours of talk took EmbeddingGemma about a minute on two CPU cores. After a
-restart the next read prepares it again. When the service fails, it is left alone
-for a minute and questions are answered by words, which the answer says. The log
-says when an episode is ready or a call failed, with counts and status codes and
-never with a question or a transcript.
+Transcripts are prepared in the background: at the start and then every hour,
+arr-mcp compares PodFetch's episodes with what it has, prepares new and replaced
+transcripts from the newest to the oldest, and drops episodes that are gone. A
+transcript that fails is tried again after the others. A fill that takes more
+than an hour compares again every hour, so a new transcript does not wait for the
+rest. A question goes first, then an episode somebody reads. Two hours of talk
+took EmbeddingGemma about a minute on two CPU cores, so the first fill of a
+large library takes hours. Questions work meanwhile, and the answer says how
+many transcripts are ready.
+
+What was prepared is kept in `transcripts.db` in the config directory, about
+0.2 MB for two hours of talk. It holds no text and no titles, but the numbers in
+it give away part of what was said, so protect it like the transcripts. It needs
+no backup: a lost or damaged file is made again. After a change of `model` or of a
+prefix everything is prepared again by itself, and also when the service answers
+with another model under the same name, which is checked every hour. Until then
+the search by words fills the gap.
+
+When the service fails, it is left alone for a minute and questions are answered
+by words, which the answer says. The log says when an episode is ready or a call
+failed, with counts and status codes and never with a question or a transcript.
+Removing the block stops all of this and leaves the file, which can be deleted
+while arr-mcp is stopped.
 
 The block is set in `config.yaml` only. The config UI and the management API do
 not show it, and leave it as it is when they save. Remove the block before you go

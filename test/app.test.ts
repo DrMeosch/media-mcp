@@ -546,17 +546,21 @@ describe('the advertised tool surface', () => {
         expect(Buffer.byteLength(JSON.stringify(tools))).toBeLessThanOrEqual(SURFACE_BYTES_CAP);
     });
 
-    it('says that a transcript takes a question only with an embedding service, under both caps', async () => {
+    it('says that transcripts take a question only with an embedding service, under both caps', async () => {
         const podfetch = { url: 'http://192.0.2.10:8000', api_key: 'k', timeout_ms: 5000, permissions: { safe_write: false, destructive: false } };
         const listed = async (over: object) => {
             const tools = await listToolsOf(appWith(config, [new PodfetchAdapter({ ...podfetch, ...over })]));
             const query = tools.find(t => t.name === 'get_transcript')?.inputSchema?.properties?.query as { description?: string };
-            return { query: query.description, bytes: Buffer.byteLength(JSON.stringify(tools)) };
+            const source = tools.find(t => t.name === 'search_media')?.inputSchema?.properties?.source as { description?: string };
+            return { query: query.description, source: source.description, bytes: Buffer.byteLength(JSON.stringify(tools)) };
         };
         const on = await listed({ embeddings: { url: 'http://192.0.2.11:4000/v1', model: 'm' } });
         expect(on.query).toMatch(/question in any language/);
+        expect(on.source).toMatch(/closest to a question in any language/);
         expect(on.bytes).toBeLessThanOrEqual(SURFACE_BYTES_CAP);
-        expect((await listed({})).query).not.toMatch(/question/);
+        const off = await listed({});
+        expect(off.query).not.toMatch(/question/);
+        expect(off.source).toMatch(/one to three words/);
     });
 
     it('adds household_played to get_library only with Tracearr and other users allowed, under both caps', async () => {

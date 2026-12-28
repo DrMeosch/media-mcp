@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachLogStore, detachLogStore } from '../src/core/logger.ts';
 import type { LogStore } from '../src/core/logs.ts';
 import { MeaningIndex } from '../src/core/meaning.ts';
+import { VectorStore } from '../src/core/vectorStore.ts';
 import { PodfetchAdapter } from '../src/services/podfetch.ts';
-import { EMBEDDINGS, FakeEmbeddings } from './helpers/embeddings.ts';
+import { EMBEDDINGS, FakeEmbeddings, isCheck } from './helpers/embeddings.ts';
 import { FAST, FakePodfetch, json, podfetchConfig, podfetchTools } from './helpers/podfetch.ts';
 
 /** Forty passages of small talk with one about a submarine and one about bread. */
@@ -34,14 +35,15 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-const index = (over: Record<string, unknown> = {}) => new MeaningIndex('podfetch', { ...EMBEDDINGS, ...over }, gateway.fetch);
+const index = (over: Record<string, unknown> = {}, store = new VectorStore()) => new MeaningIndex('podfetch', { ...EMBEDDINGS, ...over }, store, gateway.fetch);
+const ref = (id: string) => ({ id, podcast: 'show' });
 const passagesSent = (): string[] => gateway.texts.filter(t => TEXTS.includes(t));
 
 describe('MeaningIndex', () => {
     it('finds the passage about it, asked in other words and in another language', async () => {
         const meaning = index();
         for (const question of ['Who went under water?', 'Wer fuhr auf einem U-Boot?']) {
-            const nearest = await meaning.nearest('e', TEXTS, question, 1000);
+            const nearest = await meaning.nearest(ref('e'), TEXTS, question, 1000);
             expect(nearest?.[0]).toBe(SUBMARINE);
             expect(nearest).toHaveLength(12);
         }
@@ -49,36 +51,36 @@ describe('MeaningIndex', () => {
     });
 
     it('sends the prefixes and the key as set', async () => {
-        await index({ query_prefix: 'query: ', passage_prefix: 'text: ' }).nearest('e', ['one'], 'two', 1000);
+        await index({ query_prefix: 'query: ', passage_prefix: 'text: ' }).nearest(ref('e'), ['one'], 'two', 1000);
         expect([...gateway.texts].sort()).toEqual(['query: two', 'text: one']);
         expect(new Set(gateway.keys)).toEqual(new Set(['Bearer embeddings-key']));
     });
 
     it('shares the work between a read and two questions at once', async () => {
         const meaning = index();
-        meaning.prepare('e', TEXTS);
-        const both = await Promise.all([meaning.nearest('e', TEXTS, 'under water', 1000), meaning.nearest('e', TEXTS, 'bread', 1000)]);
+        meaning.prepare(ref('e'), TEXTS);
+        const both = await Promise.all([meaning.nearest(ref('e'), TEXTS, 'under water', 1000), meaning.nearest(ref('e'), TEXTS, 'bread', 1000)]);
         expect(both.map(n => n?.[0])).toEqual([SUBMARINE, BREAD]);
         expect(passagesSent()).toEqual(TEXTS);
     });
 
     it('prepares again when the transcript changed', async () => {
         const meaning = index();
-        await meaning.nearest('e', TEXTS, 'bread', 1000);
+        await meaning.nearest(ref('e'), TEXTS, 'bread', 1000);
         const changed = TEXTS.map((t, i) => (i === 5 ? 'Fresh bread.' : i === BREAD ? 'Nothing.' : t));
-        expect((await meaning.nearest('e', changed, 'bread', 1000))?.[0]).toBe(5);
+        expect((await meaning.nearest(ref('e'), changed, 'bread', 1000))?.[0]).toBe(5);
     });
 
     it('leaves out only the passage that is too long', async () => {
         gateway.before = texts => (texts.includes(said(3)) ? json({ error: { code: 400, message: 'too large to process' } }, 400) : undefined);
-        const nearest = await index().nearest('e', TEXTS.slice(0, 10), 'small talk', 1000);
+        const nearest = await index().nearest(ref('e'), TEXTS.slice(0, 10), 'small talk', 1000);
         expect([...nearest!].sort()).toEqual([0, 1, 2, 4, 5, 6, 7, 8, 9]);
         expect(logged.join()).toContain('"leftOut":1');
     });
 
     it('does not take a service that refuses everything for a long passage', async () => {
-        gateway.before = texts => (texts[0] === 'bread' ? undefined : json({ error: 'no such model' }, 400));
-        expect(await index().nearest('e', TEXTS, 'bread', 1000)).toBeUndefined();
+        gateway.before = texts => (texts[0] === 'bread' || isCheck(texts[0]!) ? undefined : json({ error: 'no such text' }, 400));
+        expect(await index().nearest(ref('e'), TEXTS, 'bread', 1000)).toBeUndefined();
         expect(logged.join()).toContain('"during":"passages"');
     });
 
@@ -93,25 +95,25 @@ describe('MeaningIndex', () => {
         vi.useFakeTimers({ toFake: ['Date'] });
         const meaning = index();
         gateway.before = answer;
-        expect(await meaning.nearest('e', TEXTS, 'bread', 60_000)).toBeUndefined();
+        expect(await meaning.nearest(ref('e'), TEXTS, 'bread', 60_000)).toBeUndefined();
         const calls = gateway.calls.length;
         gateway.before = () => undefined;
         vi.advanceTimersByTime(59_000);
-        meaning.prepare('e', TEXTS);
-        expect(await meaning.nearest('e', TEXTS, 'bread', 1000)).toBeUndefined();
+        meaning.prepare(ref('e'), TEXTS);
+        expect(await meaning.nearest(ref('e'), TEXTS, 'bread', 1000)).toBeUndefined();
         expect(gateway.calls).toHaveLength(calls);
         vi.advanceTimersByTime(2_000);
-        expect((await meaning.nearest('e', TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
+        expect((await meaning.nearest(ref('e'), TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
     });
 
     it('goes on where a failure stopped it', async () => {
         vi.useFakeTimers({ toFake: ['Date'] });
         const meaning = index();
         gateway.before = texts => (texts.includes(said(20)) ? json({}, 503) : undefined);
-        expect(await meaning.nearest('e', TEXTS, 'bread', 1000)).toBeUndefined();
+        expect(await meaning.nearest(ref('e'), TEXTS, 'bread', 1000)).toBeUndefined();
         gateway.before = () => undefined;
         vi.advanceTimersByTime(61_000);
-        expect((await meaning.nearest('e', TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
+        expect((await meaning.nearest(ref('e'), TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
         expect(gateway.texts.filter(t => t === said(0))).toHaveLength(1);
     });
 
@@ -122,9 +124,9 @@ describe('MeaningIndex', () => {
             return undefined;
         };
         const meaning = index();
-        expect(await meaning.nearest('e', TEXTS, 'bread', 30)).toBeUndefined();
+        expect(await meaning.nearest(ref('e'), TEXTS, 'bread', 30)).toBeUndefined();
         slow.release();
-        expect((await meaning.nearest('e', TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
+        expect((await meaning.nearest(ref('e'), TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
         expect(passagesSent()).toEqual(TEXTS);
     });
 
@@ -142,18 +144,18 @@ describe('MeaningIndex', () => {
     it('waits more than ten seconds for a question only while the episode is being prepared', async () => {
         fakeTime();
         const slow = held();
-        gateway.before = async () => {
-            await slow.promise;
+        gateway.before = async texts => {
+            if (!isCheck(texts[0]!)) await slow.promise;
             return undefined;
         };
         const meaning = index();
-        const first = meaning.nearest('e', TEXTS, 'bread', 100_000);
+        const first = meaning.nearest(ref('e'), TEXTS, 'bread', 100_000);
         await vi.advanceTimersByTimeAsync(11_000);
         slow.release();
         expect((await first)?.[0]).toBe(BREAD);
 
         gateway.before = () => never;
-        const next = meaning.nearest('e', TEXTS, 'bread', 100_000);
+        const next = meaning.nearest(ref('e'), TEXTS, 'bread', 100_000);
         await vi.advanceTimersByTimeAsync(10_000);
         expect(await next).toBeUndefined();
         expect(logged.join()).toContain('"during":"question"');
@@ -163,10 +165,10 @@ describe('MeaningIndex', () => {
         fakeTime();
         gateway.before = texts => (texts[0] === 'bread' ? never : json({}, 500));
         const meaning = index();
-        expect(await meaning.nearest('e', TEXTS, 'bread', 100_000)).toBeUndefined();
+        expect(await meaning.nearest(ref('e'), TEXTS, 'bread', 100_000)).toBeUndefined();
         gateway.before = () => undefined;
         await vi.advanceTimersByTimeAsync(101_000);
-        expect((await meaning.nearest('e', TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
+        expect((await meaning.nearest(ref('e'), TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
         expect(logged.filter(line => line.includes('the embedding service failed'))).toHaveLength(1);
     });
 
@@ -178,24 +180,24 @@ describe('MeaningIndex', () => {
             return json({}, 500);
         };
         const meaning = index();
-        meaning.prepare('read', ['read']);
-        const asked = meaning.nearest('asked', TEXTS, 'bread', 60_000);
+        meaning.prepare(ref('read'), ['read']);
+        const asked = meaning.nearest(ref('asked'), TEXTS, 'bread', 60_000);
         slow.release();
         expect(await asked).toBeUndefined();
     });
 
     it('does not pause for a question that only had too little time', async () => {
         const meaning = index();
-        await meaning.nearest('e', TEXTS, 'bread', 1000);
+        await meaning.nearest(ref('e'), TEXTS, 'bread', 1000);
         gateway.before = () => never;
-        expect(await meaning.nearest('e', TEXTS, 'bread', 30)).toBeUndefined();
+        expect(await meaning.nearest(ref('e'), TEXTS, 'bread', 30)).toBeUndefined();
         gateway.before = () => undefined;
-        expect((await meaning.nearest('e', TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
+        expect((await meaning.nearest(ref('e'), TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
         expect(logged.join()).not.toContain('the embedding service failed');
     });
 
     it('prepares the episode even with no time left to wait', async () => {
-        expect(await index().nearest('e', TEXTS, 'bread', 0)).toBeUndefined();
+        expect(await index().nearest(ref('e'), TEXTS, 'bread', 0)).toBeUndefined();
         await vi.waitFor(() => expect(passagesSent()).toEqual(TEXTS));
     });
 
@@ -206,22 +208,48 @@ describe('MeaningIndex', () => {
             return undefined;
         };
         const meaning = index();
-        meaning.prepare('read', Array.from({ length: 40 }, (_, i) => `read ${i}`));
-        const asked = meaning.nearest('asked', TEXTS, 'bread', 1000);
+        meaning.prepare(ref('read'), Array.from({ length: 40 }, (_, i) => `read ${i}`));
+        const asked = meaning.nearest(ref('asked'), TEXTS, 'bread', 1000);
         slow.release();
         expect((await asked)?.[0]).toBe(BREAD);
         expect(gateway.texts).not.toContain('read 39');
         await vi.waitFor(() => expect(gateway.texts).toContain('read 39'));
     });
 
-    it('keeps the last fifty episodes', async () => {
+    it('prepares each of many episodes once', async () => {
         const meaning = index();
-        for (let i = 0; i <= 50; i += 1) await meaning.nearest(`e${i}`, [`episode ${i}`], 'bread', 1000);
-        const before = gateway.calls.length;
-        await meaning.nearest('e1', ['episode 1'], 'bread', 1000);
-        expect(gateway.calls).toHaveLength(before + 1);
-        await meaning.nearest('e0', ['episode 0'], 'bread', 1000);
-        expect(gateway.calls).toHaveLength(before + 3);
+        for (let i = 0; i <= 60; i += 1) await meaning.nearest(ref(`e${i}`), [`episode ${i}`], 'bread', 1000);
+        await meaning.nearest(ref('e0'), ['episode 0'], 'bread', 1000);
+        expect(gateway.texts.filter(t => t === 'episode 0')).toHaveLength(1);
+    });
+
+    it('sends the halves of a refused call no more once closed', async () => {
+        const slow = held();
+        gateway.before = async texts => {
+            if (!texts.includes(said(0))) return undefined;
+            await slow.promise;
+            return json({}, 400);
+        };
+        const meaning = index();
+        meaning.prepare(ref('e'), TEXTS);
+        await vi.waitFor(() => expect(passagesSent()).toContain(said(0)));
+        const { length } = gateway.calls;
+        meaning.close();
+        slow.release();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(gateway.calls).toHaveLength(length);
+    });
+
+    it('asks a service that failed five times with one call first, and then answers', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const meaning = index();
+        gateway.before = () => json({}, 500);
+        for (let i = 0; i < 6; i += 1) {
+            expect(await meaning.nearest(ref('e'), TEXTS, 'bread', 1000)).toBeUndefined();
+            vi.advanceTimersByTime(61_000);
+        }
+        gateway.before = () => undefined;
+        expect((await meaning.nearest(ref('e'), TEXTS, 'bread', 1000))?.[0]).toBe(BREAD);
     });
 
     it('sends nothing more once closed, and lets go of who waits', async () => {
@@ -231,14 +259,14 @@ describe('MeaningIndex', () => {
             return undefined;
         };
         const meaning = index();
-        const asked = meaning.nearest('e', TEXTS, 'bread', 60_000);
-        await vi.waitFor(() => expect(gateway.calls).toHaveLength(2));
+        const asked = meaning.nearest(ref('e'), TEXTS, 'bread', 60_000);
+        await vi.waitFor(() => expect(gateway.calls).toHaveLength(3));
         meaning.close();
         expect(await asked).toBeUndefined();
         slow.release();
         await new Promise(resolve => setTimeout(resolve, 20));
-        expect(await meaning.nearest('e', TEXTS, 'bread', 1000)).toBeUndefined();
-        expect(gateway.calls).toHaveLength(2);
+        expect(await meaning.nearest(ref('e'), TEXTS, 'bread', 1000)).toBeUndefined();
+        expect(gateway.calls).toHaveLength(3);
     });
 });
 
@@ -263,14 +291,14 @@ describe('a config reload', () => {
         const { meaning } = old;
         old.replacedBy(next);
         expect(next.meaning).not.toBe(meaning);
-        expect(await meaning!.nearest('e', TEXTS, 'bread', 1000)).toBeUndefined();
+        expect(await meaning!.nearest(ref('e'), TEXTS, 'bread', 1000)).toBeUndefined();
         expect(gateway.calls).toHaveLength(0);
     });
 
     it('stops when the instance is gone', async () => {
         const old = adapter({ embeddings: EMBEDDINGS });
         old.replacedBy(undefined);
-        expect(await old.meaning!.nearest('e', TEXTS, 'bread', 1000)).toBeUndefined();
+        expect(await old.meaning!.nearest(ref('e'), TEXTS, 'bread', 1000)).toBeUndefined();
     });
 });
 
