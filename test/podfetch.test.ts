@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { anonymisePodfetch } from '../scripts/lib/podfetchCapture.ts';
 import { PodfetchAdapter } from '../src/services/podfetch.ts';
+import type { FetchTiming } from '../src/services/podfetchFetch.ts';
 import { searchTranscripts } from '../src/tools/searchTranscripts.ts';
-import { failure, FakePodfetch, json, podfetchConfig, podfetchFixture, podfetchTools, SECRETS } from './helpers/podfetch.ts';
+import { failure, FakePodfetch, FAST, json, podfetchConfig, podfetchFixture, podfetchTools, SECRETS } from './helpers/podfetch.ts';
 
 const LIMITS = { transcribe_languages: ['en'], transcribe_max_minutes: 120 };
 const settle = (ms = 40): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
 /** One show with one episode, and the state that call reports. */
-function one(over: { show?: Record<string, unknown>; episode?: Record<string, unknown>; config?: Record<string, unknown> } = {}) {
+function one(over: { show?: Record<string, unknown>; episode?: Record<string, unknown>; config?: Record<string, unknown>; timing?: FetchTiming } = {}) {
     const server = new FakePodfetch();
     const showId = server.show(over.show);
     const episode = server.episode(showId, '#37 - The one', over.episode);
-    const tools = podfetchTools(server, over.config);
+    const tools = podfetchTools(server, over.config, over.timing);
     const state = async () => (await tools.call('get_transcript', { id: episode.id })).structuredContent;
     return { server, showId, episode, state, id: episode.id, ...tools };
 }
@@ -458,7 +459,8 @@ describe('fetch_episode', () => {
     });
 
     it('lives through a restart of PodFetch', async () => {
-        const { apply, server, episode, id, state } = one();
+        // expect.poll looks every 50 ms, too close to the 60 ms a download gets in FAST.
+        const { apply, server, episode, id, state } = one({ timing: { ...FAST, downloadMs: 5_000 } });
         const download = server.onDownload;
         server.onDownload = () => undefined;
         await apply('fetch_episode', { id });
